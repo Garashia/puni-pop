@@ -11,6 +11,8 @@ const courses=[
 const get=k=>{try{return localStorage.getItem('puni-'+k);}catch{return null;}};
 const save=(k,v)=>{try{localStorage.setItem('puni-'+k,v);}catch{}};
 const audio=new Sound();
+const softness=[.65,1,1.28],labels=['もちっ','ぷるん','ぷるっぷる'];
+let feel=['0','1','2'].includes(get('feel'))?+get('feel'):2;
 let world,art,actor,scene,renderer,course=0,page='',busy=false,t=1,carry=0,last=0,notice='',until=0;
 let playingView=0;
 let yaw=0,incline=.475,dist=7.54,trackY=0,wait=false,firePointer=null;
@@ -30,9 +32,10 @@ function event(name,o){
       toast(world.gems===world.map.need?'ゴールが開いた！ 金のリングへ':world.gems===world.total?'金のしずく コンプリート！':'金のしずくをゲット！');
       actor.burst(o,'#ffec46',23,1.38);break;
     case 'coin':actor.burst(o,'#ffcf2e',7);break;
+    case 'bounce':audio.play('land');actor.burst(o,'#abfbff',7,.7);break;
     case 'splash':case 'shoot':actor.burst(o,'#30dbff',9);break;
     case 'burst':actor.burst(o,'#ff9666',15);break;
-    case 'return':yaw=0;incline=.475;trackY=o.y;toast('復帰地点に戻ったよ',1.25);break;
+    case 'return':actor.reset(softness[feel]);yaw=0;incline=.475;trackY=o.y;toast('復帰地点に戻ったよ',1.25);break;
     case 'warp':trackY=o.y;actor.burst(o,'#c490ff',19);toast('雲のうらがえし！');break;
     case 'save':actor.burst(o,'#66ff9b',13);toast('チェックポイント！');break;
     case 'open':toast('スイッチ ON！ 扉が開いたよ');break;
@@ -51,14 +54,14 @@ function setSound(on){
   audio.setEnabled(on);$('mute').classList.toggle('off',!on);$('mute').setAttribute('aria-pressed',String(on));save('audio',on?'1':'0');
 }
 function release(){
-  keys.clear();stick.x=stick.z=0;stick.id=drag.id=firePointer=null;
+  actor?.gel.release();drag.tug=false;keys.clear();stick.x=stick.z=0;stick.id=drag.id=firePointer=null;
   $('knob').style.transform='';$('jump').classList.remove('active');$('fire').classList.remove('active');
   if(world){world.p.charging=false;world.p.charge=0;}
 }
 function option(name,cb,style='',note=''){
   const b=document.createElement('button');b.className=style;b.textContent=name;
   if(note){const s=document.createElement('small');s.textContent=note;b.append(s);}
-  b.onclick=()=>{audio.unlock();audio.play('click');cb();};$('options').append(b);
+  b.onclick=()=>{audio.unlock();audio.play('click');cb();};$('options').append(b);return b;
 }
 function error(message){$('error').hidden=false;change('error',message);}
 function resume(){
@@ -92,6 +95,10 @@ function menu(kind='pause'){
     change('heading',world.map.name);
     change('caption','金のしずく '+world.gems+' / '+world.total+'　星コイン '+world.coins+'　'+fmt(world.time));
     option('つづける',resume,'primary');option('あそびかた',()=>menu('help'));
+    const jelly=option('弾力　'+labels[feel],()=>{
+      feel=(feel+1)%3;save('feel',feel);actor.gel.softness=softness[feel];
+      jelly.textContent='弾力　'+labels[feel];
+    });
     option('チェックポイントに戻る',()=>{world.returnToStart();resume();});
     option('コースの最初から',restart);option('コースを選ぶ',()=>menu('courses'));
   }
@@ -100,7 +107,7 @@ function start(map,i){
   const next=new World(map,event);
   const s=new T.Scene(),graphics=build(next,s),character=new PlayerArt(s);
   if(scene)dispose(scene);
-  scene=s;world=next;course=i;art=graphics;actor=character;
+  scene=s;world=next;course=i;art=graphics;actor=character;actor.reset(softness[feel]);
   renderer.shadowMap.needsUpdate=true;
   release();playingView=0;yaw=0;incline=.475;trackY=world.p.y;dist=7.54;until=0;notice='';
   $('hud').classList.remove('playing');change('number',i<0?'EX':alias(i));change('name',map.name);
@@ -192,14 +199,36 @@ $('joystick').onlostpointercapture=e=>{
 };
 $('scene').onpointerdown=e=>{
   if(drag.id!==null)return;catchPointer($('scene'),e);drag.id=e.pointerId;drag.x=e.clientX;drag.y=e.clientY;
+  const p=world?.p;
+  if(!canPlay()||Math.hypot(p.vx,p.vz)>.55||p.charging)return;
+  // Project the actual character center. Only touches on the idle gel
+  // grab it, leaving the rest of the canvas available to orbit the camera.
+  const pt=new T.Vector3(p.x,p.y+.54,p.z);
+  const radius=innerHeight*camera.projectionMatrix.elements[5]*.39/pt.distanceTo(camera.position);
+  pt.project(camera);
+  const x=(e.clientX-(pt.x+1)*innerWidth*.5)/radius;
+  const y=(e.clientY-(1-pt.y)*innerHeight*.5)/radius;
+  if(x*x+y*y<1){
+    drag.tug=true;drag.radius=radius;
+    actor.gel.poke(x*Math.cos(yaw)+.45*Math.sin(yaw),-x*Math.sin(yaw)+.45*Math.cos(yaw));
+    audio.play('land');
+  }
 };
 $('scene').onpointermove=e=>{
   if(e.pointerId!==drag.id||!canPlay())return;
+  if(drag.tug){
+    const x=(e.clientX-drag.x)/drag.radius;
+    actor.gel.tug(x*Math.cos(yaw),-x*Math.sin(yaw),(drag.y-e.clientY)/drag.radius);
+    return;
+  }
   yaw-=(e.clientX-drag.x)*.006;incline=clamp(incline+(e.clientY-drag.y)*.004,.08,1.19);
   drag.x=e.clientX;drag.y=e.clientY;
   if(!stick.x&&!stick.z){world.p.fx=-Math.sin(yaw);world.p.fz=-Math.cos(yaw);}
 };
-$('scene').onlostpointercapture=()=>drag.id=null;
+$('scene').onlostpointercapture=()=>{
+  if(drag.tug){actor.gel.release();audio.play('splash');}
+  drag.id=null;drag.tug=false;
+};
 function viewport(){
   const w=innerWidth,h=Math.max(1,innerHeight);
   camera.aspect=w/h;camera.fov=w<h?64:54;camera.updateProjectionMatrix();
@@ -251,7 +280,7 @@ function frame(now){
       const x=stick.x+held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),z=stick.z+held('KeyS','ArrowDown')-held('KeyW','ArrowUp');
       const c=Math.cos(yaw),s=Math.sin(yaw);
       if(turn&&!x&&!z){world.p.fx=-s;world.p.fz=-c;}
-      world.step(dt,x*c+z*s,z*c-x*s);carry-=dt;
+      world.step(dt,x*c+z*s,z*c-x*s);actor.gel.step(dt,world.p);carry-=dt;
       if((keys.has('KeyJ')||firePointer!==null)&&!world.p.charging&&world.p.cool<=0&&world.p.mass>=.22)fireDown();
     }
     render(delta);
@@ -259,7 +288,14 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 try{
-  renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:true,alpha:false,powerPreference:'high-performance'});
+  const canvas=$('scene');
+  const context=canvas.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance'});
+  if(context){
+    renderer=new T.WebGLRenderer({canvas,context,antialias:true,alpha:false});
+  }else{
+    const {SoftwareRenderer}=await import('./software.js');
+    renderer=new SoftwareRenderer(canvas);
+  }
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
   viewport();window.addEventListener('resize',viewport);setSound(get('audio')!=='0');
   const params=new URLSearchParams(location.search);
@@ -268,7 +304,7 @@ try{
     start(JSON.parse(raw),-1);
   }else await load(clamp((parseInt(params.get('course'),10)||1)-1,0,3));
 }catch(e){
-  if(!renderer){$('loading').textContent='WebGL 2 が必要です。ブラウザの3D表示設定をご確認ください。';$('loading').style.font='bold 18px sans-serif';}
+  if(!renderer){$('loading').textContent='このブラウザではゲームを描画できません。';$('loading').style.font='bold 18px sans-serif';}
   else failLoad(e);
   console.error(e);
 }

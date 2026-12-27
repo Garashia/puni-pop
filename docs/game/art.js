@@ -405,6 +405,7 @@ export function build(world,scene){
     }
   }
   batch(staticRoot);
+  staticRoot.userData.fixed=true;background.userData.fixed=true;
   batchPickups(scene,pickups,animate);
   const hemi=new T.HemisphereLight('#fffdfa',world.map.theme==='night'?'#c6a4ff':'#ffdbeb',1.69);
   const sun=new T.DirectionalLight('#fff8e2',2.03),[x,y,z]=world.map.spawn;

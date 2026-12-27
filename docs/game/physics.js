@@ -81,7 +81,8 @@ export class World {
       x=(o.x-p.x)/Math.max(.01,d);z=(o.z-p.z)/Math.max(.01,d);
       vy=dy*v/Math.max(.3,d)+3*d/v;
     }
-    this.shots.push({x:p.x,y:p.y+.62,z:p.z,vx:x*v,vz:z*v,vy,r:.22+.2*c,life:1.5});
+    this.shots.push({x:p.x,y:p.y+.62,z:p.z,vx:x*v,vz:z*v,vy,r:.22+.2*c,life:1.5,
+      canBounce:c>=.8,impact:0});
     p.mass=Math.max(.2,p.mass-.22-.17*c);p.cool=.24;p.charge=0;p.charging=false;
     const air=!p.surface && !p.airshot;
     const recoil=air?4+6*c:1.5+3*c;
@@ -91,6 +92,7 @@ export class World {
   }
   projectiles(dt){
     for(const a of this.shots){
+      a.impact=Math.max(0,a.impact-dt);
       a.x+=a.vx*dt;a.y+=a.vy*dt;a.z+=a.vz*dt;a.vy-=6*dt;a.life-=dt;
       for(const o of this.actions){
         if(!o.alive||o.on)continue;
@@ -102,7 +104,35 @@ export class World {
           a.life=0;break;
         }
       }
-      if(a.life>0) for(const b of this.blocks) if(b.alive&&inside(a,b,a.r)&&a.y-a.r<top(b,a)&&a.y+a.r>b.y-b.h){
+      if(a.life>0) for(const b of this.blocks){
+        if(!b.alive||!inside(a,b,a.r)||a.y+a.r<=b.y-b.h||a.y-a.r>=b.y)continue;
+        if(a.canBounce&&b.type!=='crate'){
+          // Signed distances to the outward faces. Use the least penetration
+          // to distinguish the tread of a ramp from its sides and underside.
+          const dx=a.x-b.x,dz=a.z-b.z;
+          let nx=0,ny=1,nz=0,distance=a.y-b.y;
+          if(b.type==='ramp'){
+            if(b.dir===0||b.dir===180)nz=(b.dir===0?1:-1)*b.h/b.d;
+            else nx=(b.dir===90?-1:1)*b.h/b.w;
+            ny=1/Math.hypot(nx,1,nz);
+            distance=(distance+b.h*.5+nx*dx+nz*dz)*ny;
+            nx*=ny;nz*=ny;
+            if(distance>=a.r)continue;
+          }
+          const sideX=Math.abs(dx)-b.w*.5,sideZ=Math.abs(dz)-b.d*.5,below=b.y-b.h-a.y;
+          if(sideX>distance){distance=sideX;nx=Math.sign(dx);ny=nz=0;}
+          if(sideZ>distance){distance=sideZ;nz=Math.sign(dz);nx=ny=0;}
+          if(below>distance){distance=below;ny=-1;nx=nz=0;}
+          const dot=a.vx*nx+a.vy*ny+a.vz*nz;
+          if(dot>=0)continue;
+          const push=a.r-distance+.001;
+          a.x+=push*nx;a.y+=push*ny;a.z+=push*nz;
+          // Reflect about the face and shed energy as the jelly deforms.
+          a.vx=.72*(a.vx-2*dot*nx);a.vy=.72*(a.vy-2*dot*ny);a.vz=.72*(a.vz-2*dot*nz);
+          a.canBounce=false;a.impact=.20;this.emit('bounce',a);
+          break;
+        }
+        if(a.y-a.r>=top(b,a))continue;
         if(b.type==='crate'){b.alive=false;this.emit('burst',b);}
         a.life=0;break;
       }
