@@ -1,6 +1,6 @@
 import * as T from './three.module.min.js';
-import {group,ball,mesh,shadow,rand,ring} from './art.js';
-import {clamp,top} from './physics.js';
+import {group,ball,mesh,shadow,rand,ring} from './art.js?v=2';
+import {clamp,top} from './physics.js?v=2';
 import {Jelly} from './jelly.js';
 const tau=Math.PI*2;
 const axis=new T.Vector3(0,0,1),velocity=new T.Vector3();

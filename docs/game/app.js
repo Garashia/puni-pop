@@ -1,7 +1,7 @@
 import * as T from './three.module.min.js';
-import {World,clamp,top} from './physics.js';
-import {build,dispose} from './art.js';
-import {PlayerArt} from './player.js';
+import {World,clamp,top} from './physics.js?v=2';
+import {build,dispose} from './art.js?v=2';
+import {PlayerArt} from './player.js?v=2';
 import {Sound} from './audio.js';
 
 const $=id=>document.getElementById(id);
