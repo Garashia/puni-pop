@@ -30,6 +30,8 @@ export class Realm{
       for(const id of saved.drops||[]){const o=this.index.get(id);if(o&&!o.got){o.got=true;o.alive=false;this.gems++;}}
       this.time=saved.time||0;this.coins=saved.coins||0;this.falls=saved.falls||0;this.resumed=this.gems>0;
     }
+    // Put everything that moves in its place before the opening flight.
+    this.animate(0);
     land.start?.(this);
   }
   snapshot(){return {drops:this.gemsList.filter(o=>o.got).map(o=>o.id),time:+this.time.toFixed(2),coins:this.coins,falls:this.falls};}

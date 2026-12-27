@@ -17,6 +17,10 @@ export function common(land,{npcs=6,signs=3,span=250}={}){
     assert.ok(land.objects.filter(o=>o.type==='npc').length>=npcs);
     assert.ok(land.objects.filter(o=>o.type==='sign').length>=signs);
   });
+  test(name+': moving things are in place before the first step',()=>{
+    const w=new Realm(land,()=>{}),all=[...w.objects.filter(o=>o.type==='mover'),...w.rollers],was=all.map(o=>({x:o.x,y:o.y,z:o.z}));
+    w.step(1/120,0,0);all.forEach((o,i)=>assert.ok(flat(o,was[i])<.3,o.id));
+  });
   test(name+': its drops and coins add up',()=>{
     assert.ok(r.gemsList.length>=land.info.need+3);
     assert.equal(new Set(r.gemsList.map(g=>g.id)).size,r.gemsList.length);
