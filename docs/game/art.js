@@ -1,5 +1,6 @@
 import * as T from './three.module.min.js';
 import {RoundedBoxGeometry} from './RoundedBoxGeometry.js';
+import {THROUGH} from './finish.js?v=4';
 const PI=Math.PI, TAU=2*PI;
 const themes={
   meadow:['#46beff','#c4f7ff','#8ce451','#54be54','#f7b465','#e38b51','#49cc81','#94df46','#77caee'],
@@ -326,6 +327,102 @@ function pool(g,o,animate,detail){
     }
   });
 }
+// Only the crossed goal allocates this rig. Its open centre stays clear even
+// when the camera pushes past the ring for the close-up.
+function goalBurst(g,r,base,contact,band,veil){
+  const parts=g.children.filter(a=>a!==veil);
+  const rim=group(g),burst=group(g,0,r,-.05);
+  const originals=new Map(),fades=new Map();
+  for(const a of parts){
+    if(a!==base&&a!==contact)rim.add(a);
+    originals.set(a,a.material);
+    const source=a===band?gold:a.material;
+    if(!fades.has(source))fades.set(source,new T.MeshBasicMaterial({
+      color:source.color,map:source.map,transparent:true,depthWrite:false
+    }));
+    a.material=fades.get(source);
+  }
+  const pearls=rim.children.filter(a=>a.geometry===sphere);
+  const clearGold=new T.Color('#ffbd18'),lightGold=new T.Color('#fffbcb');
+  const arc=new T.RingGeometry(.975,1,64);
+  const waves=['#ffcd2b','#fff2a3'].map(c=>mesh(burst,arc,
+    new T.MeshBasicMaterial({color:c,transparent:true,depthWrite:false})));
+
+  // Two instanced draws. Thin four-point rays flash first, then stars drift.
+  const ray=new T.Shape();
+  for(let i=0;i<8;i++){
+    const a=i*PI/4,s=i%2?.24:1;
+    ray[i?'lineTo':'moveTo'](Math.sin(a)*s,Math.cos(a)*s);
+  }
+  ray.closePath();
+  function lights(geo,count){
+    const draw=new T.InstancedMesh(geo,new T.MeshBasicMaterial({
+      transparent:true,depthWrite:false
+    }),count);
+    draw.frustumCulled=false;
+    for(let i=0;i<count;i++)draw.setColorAt(i,i%2?clearGold:lightGold);
+    burst.add(draw);return draw;
+  }
+  const glints=lights(new T.ShapeGeometry(ray),16),stars=lights(star,9);
+  const pose=new T.Object3D(),smooth=T.MathUtils.smoothstep;
+  function scatter(draw,u,flash){
+    draw.visible=u>=0&&u<1;
+    if(!draw.visible)return;
+    const spread=u*(2-u),pulse=Math.sin(PI*Math.sqrt(u));
+    draw.material.opacity=1-smooth(u,.32,1);
+    for(let i=0;i<draw.count;i++){
+      const a=TAU*(i+.5)/draw.count+(flash?0:.12+u*.24);
+      const distance=r+.18+spread*(flash?.96:1.28+.55*Math.cos(i*2.4));
+      const s=pulse*(1+.23*Math.sin(i*2.1));
+      pose.position.set(distance*Math.sin(a),distance*Math.cos(a)-(flash?0:.69*u*u),-.55*u);
+      pose.rotation.z=flash?-a:(i%2?-1:1)*u*2.8;
+      if(flash)pose.scale.set(.12*s,.56*s,1);
+      else pose.scale.setScalar(.18*s);
+      pose.updateMatrix();draw.setMatrixAt(i,pose.matrix);
+    }
+    draw.instanceMatrix.needsUpdate=true;
+  }
+  return finish=>{
+    if(!finish){
+      // A retry may reset the world without rebuilding its scene.
+      g.rotation.y=0;veil.visible=true;
+      rim.removeFromParent();burst.removeFromParent();
+      for(const [a,mat] of originals){a.material=mat;a.visible=true;g.add(a);}
+      base.scale.set(r*.89,.118,r*.89);base.position.y=.055;
+      for(const p of pearls)p.scale.setScalar(.082);
+      for(const m of fades.values())m.dispose();
+      burst.children.forEach(a=>{a.material.dispose();if(a.isInstancedMesh)a.dispose();});
+      arc.dispose();glints.geometry.dispose();return;
+    }
+    const {age,yaw}=finish,elapsed=age-THROUGH;
+    g.rotation.y=yaw;veil.visible=false;
+    rim.visible=base.visible=contact.visible=burst.visible=age<1.15;
+    if(!rim.visible)return;
+    const charge=smooth(age,0,THROUGH),cool=smooth(elapsed,.02,.34);
+    const fade=smooth(age,.58,1.12),recede=smooth(age,.42,1.11);
+    for(const [source,m] of fades)m.opacity=source.opacity*(1-fade);
+    band.material.color.copy(clearGold).lerp(lightGold,1-4*charge*(1-charge)-cool);
+    pearls.forEach((p,i)=>{
+      const glint=Math.max(0,Math.cos(i*TAU/12-age*15))**5;
+      p.scale.setScalar(.082+(1-cool)*charge*(.055+.075*glint));
+    });
+    // Recede behind the moving hero before contracting, leaving the floor clear.
+    rim.position.z=-2.75*smooth(age,THROUGH,.86);
+    rim.scale.setScalar(1+.06*charge*(1-cool)-.57*recede);
+    base.position.y=.055*(1-recede);base.scale.y=.118*(1-recede);
+    burst.visible=elapsed>=0;
+    if(!burst.visible)return;
+    waves.forEach((wave,i)=>{
+      const u=(elapsed-i*.108)/(i?.66:.57);
+      wave.visible=u>=0&&u<1;
+      if(!wave.visible)return;
+      wave.scale.setScalar(r+.18+(i?1.42:2.18)*u*(2-u));
+      wave.material.opacity=.88*(1-smooth(u,.06,1));
+    });
+    scatter(glints,elapsed/.36,true);
+    scatter(stars,elapsed/.76,false);
+  };
+}
 function prop(g,o,pal,animate,detail,pools){
   const {type:t,color:c,w,h,d}=o;
   switch(t){
@@ -449,8 +546,8 @@ function prop(g,o,pal,animate,detail,pools){
       animate.push(t=>{a.position.y=.092*Math.abs(Math.sin(t*5));a.rotation.z=.12*Math.sin(t*5);});break;}
     case 'portal':case 'goal':{
       const isGoal=t==='goal',r=isGoal?1.96:1.11;
-      shadow(g,0,0,r);
-      tube(g,'#ffca61',0,.055,0,r*.89,.118);
+      const contact=shadow(g,0,0,r);
+      const base=tube(g,'#ffca61',0,.055,0,r*.89,.118);
       const band=ring(g,c||(isGoal?'#ffb700':'#a455ff'),0,r,0,r,.16);
       ring(g,white,0,r,0,r-.2,.052);
       for(let i=0;i<12;i++){
@@ -461,7 +558,15 @@ function prop(g,o,pal,animate,detail,pools){
         mesh(g,star,gold,0,r*2,.17,.53,.53,.33);
       }
       const veil=mesh(g,new T.CircleGeometry(r-.18,32),new T.MeshBasicMaterial({color:isGoal?'#fff4a6':'#efc2ff',transparent:true,opacity:.26,side:T.DoubleSide,depthWrite:false}),0,r,0);
-      animate.push((t,world)=>{if(isGoal&&world.gems>=world.map.need){veil.material.opacity=.46+.16*Math.sin(t*5);band.material=gold;}});break;}
+      let celebrate;
+      if(isGoal)animate.push((t,world)=>{
+        if(world.finish?.goal===o){
+          celebrate??=goalBurst(g,r,base,contact,band,veil);
+          celebrate(world.finish);return;
+        }
+        if(celebrate){celebrate(null);celebrate=null;}
+        if(world.gems>=world.map.need){veil.material.opacity=.46+.16*Math.sin(t*5);band.material=gold;}
+      });break;}
   }
 }
 export function build(world,scene){

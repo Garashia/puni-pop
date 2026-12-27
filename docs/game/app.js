@@ -1,9 +1,10 @@
 import * as T from './three.module.min.js';
-import {World,clamp,top,MIN_SHOT} from './physics.js?v=3';
-import {build,dispose} from './art.js?v=3';
-import {PlayerArt} from './player.js?v=3';
+import {World,clamp,top,MIN_SHOT} from './physics.js?v=4';
+import {build,dispose} from './art.js?v=4';
+import {Celebration} from './celebration.js?v=4';
+import {PlayerArt} from './player.js?v=4';
 import {feedback,resetCues,shakeCamera,drawCues} from './feedback.js?v=3';
-import {Sound} from './audio.js?v=3';
+import {Sound} from './audio.js?v=4';
 
 const $=id=>document.getElementById(id);
 const courses=[
@@ -15,7 +16,7 @@ const audio=new Sound();
 const softness=[.65,1,1.28],labels=['もちっ','ぷるん','ぷるっぷる'];
 let feel=['0','1','2'].includes(get('feel'))?+get('feel'):2;
 let world,art,actor,scene,renderer,course=0,page='',busy=false,t=1,carry=0,last=0,notice='',until=0;
-let playingView=0;
+let playingView=0,finale=null,demoReady=false;
 let yaw=0,incline=.475,dist=7.54,trackY=0,wait=false,firePointer=null;
 let camera=new T.PerspectiveCamera(55,1,.055,200);
 const keys=new Set(),stick={x:0,z:0,id:null},drag={id:null};
@@ -49,14 +50,20 @@ function event(name,o){
     case 'save':actor.burst(o,'#66ff9b',13);toast('チェックポイント！');break;
     case 'open':toast('スイッチ ON！ 扉が開いたよ');break;
     case 'spring':case 'boost':actor.burst(o,'#fff690',14);break;
+    case 'through':actor.burst(o,'#fff3a0',12,.86);break;
+    case 'victoryLand':
+      actor.wave(o,'#ffe544',1.58);actor.burst(o,'#9afff4',16,.86);break;
+    case 'pose':actor.wave(o,'#fffdd7',1.08,.2);break;
     case 'win':
-      actor.burst(o,'#ffe438',32,2);actor.burst(o,'#ff5577',32,1.8);
+      release();resetCues();until=0;
+      $('hud').hidden=true;
+      finale=new Celebration(scene,camera,actor,world.finish);
       if(course>=0){
         const id=courses[course][0];
         save('time-'+id,Math.min(world.time,Number(get('time-'+id))||Infinity));
         save('best-'+id,Math.max(world.gems,+get('best-'+id)));
       }
-      wait=true;setTimeout(()=>{wait=false;menu('clear');},680);break;
+      wait=true;break;
   }
 }
 function setSound(on){
@@ -81,6 +88,7 @@ function resume(){
 function menu(kind='pause'){
   if(busy||wait)return;
   if(!world)kind='courses';
+  $('modal').classList.toggle('results',kind==='clear');
   page=kind;release();$('modal').hidden=false;$('options').replaceChildren();
   $('help').hidden=kind!=='help';$('error').hidden=true;
   $('close').hidden=kind==='clear'||!world;
@@ -89,9 +97,16 @@ function menu(kind='pause'){
   audio.pause(true);
   const restart=()=>start(world.map,course);
   if(kind==='clear'){
-    change('eyebrow',world.gems===world.total?'PERFECT!':'COURSE CLEAR!');
-    change('heading',world.gems===world.total?'ぜんぶ集めた！':'コースクリア！');
+    const perfect=world.total>0&&world.gems===world.total;
+    change('eyebrow',perfect?'PERFECT!':'COURSE CLEAR!');
+    change('heading',perfect?'ぜんぶ集めた！':'コースクリア！');
     change('caption',world.map.name+'　'+fmt(world.time)+'\n金のしずく '+world.gems+' / '+world.total+'　星コイン '+world.coins+'　ミス '+world.falls);
+    if(course===-3){
+      change('heading','ゴール！');change('caption','ゴール演出のデモ');
+      option('もう一度見る',()=>{restart();runDemo();},'primary');
+      option('本編であそぶ',()=>load(0));option('コースを選ぶ',()=>menu('courses'));
+      return;
+    }
     if(course>=0&&course+1<courses.length)option('次のコースへ',()=>load(course+1),'primary');
     option('もう一度あそぶ',restart);option('コースを選ぶ',()=>menu('courses'));
   }else if(kind==='courses'){
@@ -115,6 +130,9 @@ function menu(kind='pause'){
 }
 function start(map,i){
   const next=new World(map,event);
+  finale=null;camera.clearViewOffset();
+  $('victory').setAttribute('hidden','');$('hud').hidden=i===-3;
+  demoReady=i===-3;$('watch').hidden=!demoReady;
   const s=new T.Scene(),graphics=build(next,s),character=new PlayerArt(s);
   if(scene)dispose(scene);
   scene=s;world=next;course=i;art=graphics;actor=character;actor.reset(softness[feel]);
@@ -131,10 +149,18 @@ async function load(i){
   if(busy)return;
   busy=true;$('loading').hidden=false;
   try{
-    const id=i===-2?'practice':courses[i][0];
+    const id=i===-3?'breeze':i===-2?'practice':courses[i][0];
     const res=await fetch('./maps/'+id+'.gamemap?v=3');
     if(!res.ok)throw Error('マップを取得できません。');
-    start(await res.json(),i);
+    const map=await res.json();
+    if(i===-3){
+      // Fly through the actual first island finish. This short approach
+      // only exists in memory and cannot write any course record.
+      map.name='ゴール演出';map.spawn=[0,1.99,-21.5];map.need=1;
+      map.objects=map.objects.filter(o=>o.type!=='gem'&&o.type!=='coin');
+      map.objects.push({type:'gem',id:'last-gem',x:0,y:3.25,z:-25});
+    }
+    start(map,i);
   }catch(e){failLoad(e);}
 }
 $('import').onchange=async e=>{
@@ -149,7 +175,12 @@ function recenter(){
   if(!canPlay())return;
   world.unlock();world.manual=null;yaw=0;incline=.475;world.p.fx=0;world.p.fz=-1;
 }
-function canPlay(){return !!world&&!busy&&!page&&!wait&&!world.won&&!world.hurt;}
+function runDemo(){
+  if(!demoReady||busy||page)return;
+  audio.unlock();demoReady=false;$('watch').hidden=true;
+}
+$('watch').onclick=runDemo;
+function canPlay(){return course!==-3&&!!world&&!busy&&!page&&!wait&&!world.won&&!world.hurt;}
 function jump(){if(canPlay()){world.jump();$('jump').classList.add('active');}}
 function fireDown(){
   if(!canPlay())return;
@@ -200,6 +231,10 @@ window.addEventListener('pointerdown',()=>audio.unlock(),true);
 window.addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey)return;
   audio.unlock();
+  if(course===-3&&!page){
+    if(['Space','Enter'].includes(e.code)){e.preventDefault();if(!e.repeat)runDemo();}
+    return;
+  }
   if(e.code==='Escape'&&!e.repeat){
     if(!page)menu();else if(!$('close').hidden)$('close').click();return;
   }
@@ -338,8 +373,12 @@ function cameraFrame(p,delta){
 }
 function render(delta){
   const p=world.p;
-  cameraFrame(p,delta);actor.update(world,t,delta,yaw,camera);art.update(t);
+  if(finale){
+    finale.camera(camera);art.skyMesh.position.copy(camera.position);
+  }else cameraFrame(p,delta);
+  actor.update(world,t,delta,yaw,camera);finale?.pose(actor);art.update(t);
   renderer.render(scene,camera);
+  if(finale)return;
   focusHUD();drawCues(camera,world,t);
   const low=p.mass<MIN_SHOT;
   const pct=(low?Math.floor(p.mass*100):Math.round(p.mass*100))+'%';
@@ -372,10 +411,13 @@ function frame(now){
       const x=stick.x+held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),z=stick.z+held('KeyS','ArrowDown')-held('KeyW','ArrowUp');
       const c=Math.cos(yaw),s=Math.sin(yaw);
       if(turn&&!x&&!z){world.p.fx=-s;world.p.fz=-c;}
-      world.step(dt,x*c+z*s,z*c-x*s);actor.gel.step(dt,world.p);carry-=dt;
+      if(course===-3)world.step(dt,0,demoReady?0:-1);
+      else world.step(dt,x*c+z*s,z*c-x*s);
+      actor.gel.step(dt,world.finish?.hero||world.p);carry-=dt;
       if((keys.has('KeyJ')||firePointer!==null)&&!world.p.charging&&world.p.cool<=0&&world.p.mass>=MIN_SHOT)fireDown();
     }
     render(delta);
+    if(wait&&world.finish?.done){wait=false;menu('clear');}
   }
   requestAnimationFrame(frame);
 }
@@ -385,16 +427,19 @@ try{
   if(context){
     renderer=new T.WebGLRenderer({canvas,context,antialias:true,alpha:false});
   }else{
-    const {SoftwareRenderer}=await import('./software.js');
+    const {SoftwareRenderer}=await import('./software.js?v=4');
     renderer=new SoftwareRenderer(canvas);
   }
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
-  viewport();window.addEventListener('resize',viewport);setSound(get('audio')!=='0');
+  viewport();window.addEventListener('resize',()=>{
+    viewport();if(finale&&page)render(0);
+  });setSound(get('audio')!=='0');
   const params=new URLSearchParams(location.search);
   if(params.has('preview')){
     const raw=get('preview');if(!raw)throw Error('エディタからテストプレイを選んでください。');
     start(JSON.parse(raw),-1);
-  }else if(params.has('practice'))await load(-2);
+  }else if(params.get('demo')==='finish')await load(-3);
+  else if(params.has('practice'))await load(-2);
   else await load(clamp((parseInt(params.get('course'),10)||1)-1,0,3));
 }catch(e){
   if(!renderer){$('loading').textContent='このブラウザではゲームを描画できません。';$('loading').style.font='bold 18px sans-serif';}

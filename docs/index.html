@@ -8,7 +8,7 @@
 <title>PUNI POP! ｜ ぷにポップ</title>
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="preload" href="./game/bubble.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./style.css?v=3">
+<link rel="stylesheet" href="./style.css?v=4">
 </head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -32,6 +32,22 @@
 </svg>
 <main id="game">
 <canvas id="scene" aria-label="ぷにポップ 3Dゲーム画面"></canvas>
+<button id="watch" hidden><svg viewBox="0 0 32 32"><path d="M8 4 28 16 8 28Z" stroke="white" stroke-width="4" stroke-linejoin="round" fill="white"/></svg>ゴール演出を見る</button>
+<svg id="victory" hidden viewBox="0 0 370 116" role="img" aria-label="ゴール！">
+  <defs>
+    <text id="finishWord" x="185" y="85" text-anchor="middle" font-family="Pop,sans-serif" font-size="102" stroke-linejoin="round" transform="translate(8) skewX(-6)">GOAL!</text>
+    <path id="finishStar" d="m0 -17 5 10 12 2 -8 8 2 13 -11 -6 -11 6 2 -13 -8 -8 12 -2Z"/>
+  </defs>
+  <use href="#finishWord" y="6" stroke="#155998" stroke-width="23"/>
+  <use href="#finishWord" stroke="white" stroke-width="23"/>
+  <use href="#finishWord" y="3" stroke="#133866" stroke-width="14"/>
+  <use href="#finishWord" stroke="#133866" stroke-width="12"/>
+  <use href="#finishWord" fill="url(#sun)"/>
+  <g stroke-linejoin="round" stroke="white" stroke-width="4" fill="url(#sun)">
+    <use href="#finishStar" transform="translate(25 31) rotate(-17)"/><use href="#finishStar" transform="translate(341 84) rotate(20)"/>
+    <use href="#finishStar" transform="translate(14 70) scale(.58)"/><use href="#finishStar" transform="translate(360 41) scale(.58)"/>
+  </g>
+</svg>
 <div id="damage" hidden></div>
 <div id="hud">
   <div id="callout" role="status" hidden><b></b><span></span></div>
@@ -129,6 +145,6 @@
 <div id="loading">PUNI POP!</div>
 <input id="import" type="file" accept=".gamemap,.txt,.json" hidden>
 </main>
-<script type="module" src="./game/app.js?v=3"></script>
+<script type="module" src="./game/app.js?v=4"></script>
 </body>
 </html>

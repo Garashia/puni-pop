@@ -1,3 +1,4 @@
+import {beginFinish,advanceFinish} from './finish.js?v=4';
 import {validate,sizes,solids} from './schema.js?v=3';
 export const clamp=(a,l,h)=>Math.max(l,Math.min(a,h));
 export const MIN_SHOT=.40;
@@ -29,7 +30,7 @@ export class World {
     this.actions=this.objects.filter(o=>!solids.has(o.type)&&!['tree','flower','rock','flag','mushroom','windmill','fence','path'].includes(o.type));
     this.targets=this.objects.filter(o=>['enemy','switch','crate'].includes(o.type));
     this.floor=Math.min(map.spawn[1],...this.blocks.map(o=>o.y+Math.min(0,o.dy)-(o.type==='ramp'?o.h:0)))-8;
-    this.time=0;this.running=false;this.won=false;this.gems=0;this.coins=0;this.falls=0;
+    this.finish=null;this.time=0;this.running=false;this.won=false;this.gems=0;this.coins=0;this.falls=0;
     this.total=this.objects.filter(o=>o.type==='gem').length;
     this.save=map.spawn; this.shots=[];this.fragments=[];this.returnToStart(false);
   }
@@ -83,10 +84,10 @@ export class World {
     }
     this.emit('open',o);
   }
-  jump(){if(this.hurt)return;this.p.queue=.155;this.running=true;}
+  jump(){if(this.won||this.hurt)return;this.p.queue=.155;this.running=true;}
   charge(){
     const p=this.p;
-    if(this.hurt||p.cool>0||p.mass<MIN_SHOT||p.charging)return false;
+    if(this.won||this.hurt||p.cool>0||p.mass<MIN_SHOT||p.charging)return false;
     p.charging=true;p.charge=0;this.running=true;return true;
   }
   unlock(){this.locked=null;}
@@ -133,7 +134,7 @@ export class World {
     return chosen;
   }
   lockOn(o=null,fx=this.p.fx,fz=this.p.fz){
-    if(this.hurt)return false;
+    if(this.won||this.hurt)return false;
     const info=o?(this.targets.includes(o)&&this.sight(o)):this.choose(fx,fz);
     if(!info)return false;
     this.manual=null;this.locked=info.o;this.faceTarget();return true;
@@ -406,7 +407,7 @@ export class World {
       }
       if(o.type==='sign')this.sign=o.text;
       if(o.type==='goal'){
-        if(this.gems>=this.map.need&&dist<1.45){this.won=true;this.emit('win',o);return;}
+        if(this.gems>=this.map.need&&dist<1.45){beginFinish(this,o,top);return;}
         if(this.gems<this.map.need)this.sign='金のしずくを あと '+(this.map.need-this.gems)+' 個集めよう！';
       }
       if(o.type==='checkpoint'&&dist<1.12&&!o.on){
@@ -429,12 +430,12 @@ export class World {
     }
   }
   step(dt,x=0,z=0){
-    if(this.won)return;
+    if(this.won){advanceFinish(this,dt);return;}
     if(this.running)this.time+=dt;
     this.animate(dt);
     if(this.hurt){this.recoil(dt);return;}
     this.move(dt,x,z);this.projectiles(dt);this.interactions();
-    if(this.hurt)return;
+    if(this.hurt||this.won)return;
     this.recover(dt);
     if(this.locked&&!this.sight(this.locked))this.unlock();
     this.faceTarget();

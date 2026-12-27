@@ -1,6 +1,7 @@
 import * as T from './three.module.min.js';
-import {group,ball,mesh,shadow,rand,ring,star} from './art.js?v=3';
-import {clamp,top} from './physics.js?v=3';
+import {group,ball,mesh,shadow,rand,ring,star} from './art.js?v=4';
+import {clamp,top} from './physics.js?v=4';
+import {ease} from './finish.js?v=4';
 import {Jelly} from './jelly.js?v=3';
 const tau=Math.PI*2;
 const axis=new T.Vector3(0,0,1),velocity=new T.Vector3();
@@ -33,6 +34,9 @@ function face(body){
     cheek.rotation.y=k*.57;
     ball(body,white,k*.38-.018,.48,.616,.022,.009,.012);
   }
+  const wink=group(body,-.237,.605,.644);
+  wink.rotation.copy(eyes[0].rotation);wink.visible=false;
+  for(const k of [-1,1])ball(wink,black,.047*k,0,0,.083,.032,.038).rotation.z=-k*.49;
   const mouth=new T.Shape();
   mouth.moveTo(-.102,.015);mouth.quadraticCurveTo(0,-.014,.102,.015);
   mouth.bezierCurveTo(.1,-.166,-.1,-.166,-.102,.015);
@@ -40,7 +44,7 @@ function face(body){
     ball(body,pink,0,.452,.709,.051,.025,.012)];
   ouch.push(ball(body,black,0,.458,.706,.096,.116,.035),
     ball(body,pink,0,.408,.73,.065,.035,.019));
-  return {eyes,smile,ouch};
+  return {eyes,smile,ouch,wink};
 }
 export class PlayerArt{
   constructor(scene){
@@ -154,7 +158,7 @@ export class PlayerArt{
     }
   }
   update(world,t,dt,yaw,camera){
-    const p=world.p,speed=Math.hypot(p.vx,p.vz);
+    const p=world.finish?.hero||world.p,speed=Math.hypot(p.vx,p.vz);
     const moving=!!world.locked||speed>.44||p.charging||!p.surface;
     this.idle=!world.running?1:moving?0:Math.min(1,this.idle+dt);
     const angle=!moving&&this.idle>.78?yaw:Math.atan2(p.fx,p.fz);
@@ -164,6 +168,10 @@ export class PlayerArt{
     const fade=hurt?clamp((.58-age)/.125,0,1):inv?clamp((1.25-p.inv)*5,.23,1):1;
     const size=Math.cbrt(p.mass)*fade;
     if(hurt)this.facing=yaw;
+    if(world.finish){
+      const f=world.finish;
+      this.facing=f.yaw+Math.PI*(1-ease(f.age,.42,1.14));
+    }
     for(const a of this.eyes)a.visible=!hurt;
     for(const a of this.smile)a.visible=!hurt;
     for(const a of this.ouch)a.visible=!!hurt;
@@ -210,7 +218,7 @@ export class PlayerArt{
       const spread=size*this.gel.rings[2].rad*clamp(1-(p.y-floor)*.088,.46,1);
       this.shadow.scale.set(1.82*spread,1.47*spread,1);
     }
-    this.cursor.visible=!!p.surface&&(moving||world.running);
+    this.cursor.visible=!world.won&&!!p.surface&&(moving||world.running);
     this.cursor.position.set(p.x+p.fx*1.24,p.y+.095,p.z+p.fz*1.24);this.cursor.rotation.y=Math.atan2(-p.fx,-p.fz);
     const target=p.charging?world.aim():null;
     this.reticle.visible=!world.locked&&!!target;

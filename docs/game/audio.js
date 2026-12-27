@@ -28,7 +28,9 @@ const scores = {
   ]},
 };
 const hz = midi => 440 * 2 ** ((midi - 69) / 12);
-const gaps = { win: 2, open: .32, boost: .28, spring: .2, coin: .07, splash: .09,
+const victoryStart = { win: 0, through: .38, flourish: .84, victoryLand: 1.36, pose: 1.70 };
+const gaps = { win: 2.7, through: .38, flourish: .42, victoryLand: .3, pose: .95,
+  open: .32, boost: .28, spring: .2, coin: .07, splash: .09,
   burst: .09, land: .12, charge: .12, gem: .16, save: .36, warp: .4,
   hurtEnemy: .65, hurtSpikes: .65, hurtSpinner: .65, hurtFall: .65,
   stomp: .11, hit: .075, empty: .26, deny: .24, low: .85 };
@@ -201,11 +203,59 @@ export class Sound {
     const tone = (from, to, len, vol, delay = 0, type = 'sine', attack) =>
       this._voice(name, now + delay, type, from, to, len, vol, attack);
     const air = (from, to, len, vol) => tone(from, to, len, vol, 0, 'noise');
-    const bells = (notes, dt, len, vol) => notes.forEach((n, i) => {
+    const bells = (notes, dt, len, vol, delay = 0) => notes.forEach((n, i) => {
       const f = hz(n);
-      tone(f, f, len, vol, i * dt);
-      tone(f * 2.01, f * 2, len * .32, vol * .25, i * dt);
+      tone(f, f, len, vol, delay + i * dt);
+      tone(f * 2.01, f * 2, len * .32, vol * .25, delay + i * dt);
     });
+    if (Object.hasOwn(victoryStart, name)) {
+      // Follow the animation's actual beats, including on slow frames. Each
+      // cue leaves an automatic mix recovery in case the finale is skipped.
+      const g = this.music.gain, key = scores[this.level].key;
+      g.cancelScheduledValues(now);
+      g.setTargetAtTime(.018, now, .024);
+      g.setTargetAtTime(.26, now + 2.68 - victoryStart[name], .15);
+      const chime = (intervals, dt, length, gain, delay) =>
+        bells(intervals.map(i => key + i), dt, length, gain, delay);
+      const pluck = (interval, length, gain, delay = 0) => {
+        const f = hz(key + interval);
+        tone(f, f, length, gain, delay, 'triangle', .014);
+      };
+      switch (name) {
+        case 'win':
+          this._cut('charge');
+          this._cut('low');
+          tone(270, 1390, .37, .067, 0, 'sine', .105);
+          pluck(-7, .45, .098);
+          chime([17, 21, 19, 28], .077, .4, .073);
+          break;
+        case 'through':
+          tone(620, 3470, .278, .116, 0, 'noise', .048);
+          pluck(-8, .55, .127);
+          chime([16, 12, 19], .111, .435, .109);
+          pluck(7, .246, .08, .306);
+          break;
+        case 'flourish':
+          pluck(-10, .48, .104);
+          tone(421, 1760, .39, .059, 0, 'sine', .13);
+          chime([14, 17, 16, 21, 24], .088, .302, .092);
+          break;
+        case 'victoryLand':
+          tone(236, hz(key - 17), .21, .209, 0, 'triangle');
+          tone(171, hz(key + 7), .188, .111, .047, 'sine', .044);
+          chime([11, 14], .106, .242, .099, .105);
+          break;
+        case 'pose':
+          pluck(-12, .91, .144);
+          pluck(4, .72, .077);
+          pluck(7, .74, .073, .029);
+          chime([16, 21, 19], .106, .411, .112);
+          chime([24, 31], .054, .562, .095, .319);
+          pluck(12, .62, .09, .319);
+          break;
+      }
+      return;
+    }
     switch (name) {
       case 'jump': {
         const k = [1, 1.19, 1.5][combo - 1] || 1;
@@ -311,17 +361,6 @@ export class Sound {
         this._cut('charge');
         tone(326, 652, .19, .108, .018);
         break;
-      case 'win': {
-        this._cut('charge');
-        const g = this.music.gain;
-        g.cancelScheduledValues(now);
-        g.setTargetAtTime(.035, now, .032);
-        g.setTargetAtTime(.26, now + 1.8, .34);
-        bells([67, 72, 76, 79, 81, 84], .121, .74, .12);
-        bells([60, 64, 67, 72], .036, 1.1, .084);
-        tone(392, 392, .84, .093, .665, 'triangle');
-        break;
-      }
       case 'click': tone(645, 1090, .085, .087); break;
     }
   }

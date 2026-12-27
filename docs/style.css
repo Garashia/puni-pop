@@ -130,3 +130,23 @@ h1{font-size:27px;margin:2px 0 9px;line-height:1.4;overflow-wrap:anywhere}
 #callout.hurt b::after{left:auto;right:-.59em;top:.82em}
 #callout span{display:inline-block;margin-top:.58em;font-size:clamp(12px,2vmin,18px);background:#9e2851;color:white;border:2px solid white;border-radius:100px;padding:.32em 1em}
 #fire.ready{box-shadow:0 0 0 5px #ffec5c,0 0 27px 8px #fff791,inset 0 -5px #1377db}
+
+/* Goal fly-through, then frame the hero next to the result. */
+#victory{position:absolute;width:min(59vh,76vw,550px);height:auto;transform-origin:center;pointer-events:none;filter:drop-shadow(0 5px 2px #07397240)}
+#watch{position:absolute;left:50%;bottom:max(11vh,env(safe-area-inset-bottom));translate:-50% 0;white-space:nowrap;display:flex;align-items:center;gap:10px;padding:14px 26px 16px;border-radius:60px;background:linear-gradient(#7cf5ff,#13c3ff 34%,#097ce8);border:4px solid white;box-shadow:inset 0 -6px #1067d4,0 5px #194984,0 10px 22px #1a407633;font-size:clamp(16px,3vmin,22px);text-shadow:0 2px #1457a5}
+#watch svg{width:1.2em;height:1.2em}
+@media (orientation:landscape){#watch{left:auto;right:max(4vw,env(safe-area-inset-right));bottom:max(7vh,env(safe-area-inset-bottom));translate:0;padding:12px clamp(11px,2vw,26px) 14px;font-size:clamp(14px,2.25vw,22px)}}
+#modal.results{place-items:center end;padding-right:max(5vw,env(safe-area-inset-right));background:linear-gradient(90deg,transparent 33%,#1834606b);backdrop-filter:none}
+.results section{width:min(43vw,435px);margin:0}
+.results #eyebrow{font-size:clamp(22px,4vmin,32px);color:#ff9941;text-shadow:0 2px #e56227}
+@media(max-aspect-ratio:1/1){
+  #modal.results{place-items:end center;padding:12px 14px max(4vh,env(safe-area-inset-bottom));background:linear-gradient(transparent 40%,#1834607a)}
+  .results section{width:min(100%,435px);max-height:46vh;padding:15px}
+  .results #options{gap:7px}.results #options button{min-height:40px;padding:6px}
+  .results #caption{margin-bottom:10px}.results h1{font-size:22px}
+}
+@media(max-height:460px){
+  .results section{padding:11px 15px 14px}
+  .results #caption{font-size:12px;margin:4px 0 8px}.results h1{font-size:20px}
+  .results #options{gap:7px}.results #options button{padding:4px;min-height:38px;font-size:14px}
+}

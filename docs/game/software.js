@@ -8,7 +8,36 @@ const pack=(r,g,b)=>0xff000000|clampByte(b)<<16|clampByte(g)<<8|clampByte(r);
 const m=new T.Matrix4(),vp=new T.Matrix4(),inst=new T.Matrix4(),model=new T.Matrix4(),normal=new T.Matrix3();
 const base=new T.Color(),tint=new T.Color(),origin=new T.Vector3();
 const proj=new Float32Array(65536);
-const stride=6;
+const stride=6,near=.045,scratch=proj.length-2*stride;
+const polygon=new Uint32Array(4);
+
+// A large floor can straddle the eye plane during a close-up. Clip only
+// the crossing edges and reserve two temporary projected vertices for them.
+function crossing(front,back,k){
+  const w=1/proj[front+2],bw=proj[back+2]+near;
+  const t=(w-near)/(w-bw);
+  for(let i=0;i<2;i++){
+    const a=proj[front+i]*w;
+    proj[k+i]=(a+(proj[back+i]-a)*t)/near;
+  }
+  proj[k+2]=1/near;
+  for(let i=3;i<stride;i++)proj[k+i]=proj[front+i]+t*(proj[back+i]-proj[front+i]);
+  return k;
+}
+function clip(a,b,c){
+  let n=0,k=scratch,prev=c;
+  for(let i=0;i<3;i++){
+    const next=i===0?a:i===1?b:c;
+    const inside=proj[next+2]>0;
+    if(inside!==(proj[prev+2]>0)){
+      polygon[n++]=inside?crossing(next,prev,k):crossing(prev,next,k);
+      k+=stride;
+    }
+    if(inside)polygon[n++]=next;
+    prev=next;
+  }
+  return n;
+}
 
 export class SoftwareRenderer{
   constructor(canvas){
@@ -76,7 +105,7 @@ export class SoftwareRenderer{
     const sphere=geo.boundingSphere,attr=geo.attributes;
     const points=attr.position.array,norms=attr.normal?.array,colors=attr.color?.array;
     const indices=geo.index?.array,n=attr.position.count,total=indices?.length||n;
-    if(n*stride>proj.length)return;
+    if(n*stride>scratch)return;
     const light=!mat.isMeshBasicMaterial&&norms;
     const count=o.isInstancedMesh?o.count:1;
     for(let instance=0;instance<count;instance++){
@@ -101,11 +130,11 @@ export class SoftwareRenderer{
       const tintR=base.r,tintG=base.g,tintB=base.b;
       for(let i=0,j=0;i<points.length;i+=3,j+=stride){
         const x=points[i],y=points[i+1],z=points[i+2],w=a[3]*x+a[7]*y+a[11]*z+a[15];
-        if(w<.045){proj[j+2]=-1;continue;}
-        const iw=1/w;
-        proj[j]=(1+(a[0]*x+a[4]*y+a[8]*z+a[12])*iw)*this.w*.5;
-        proj[j+1]=(1-(a[1]*x+a[5]*y+a[9]*z+a[13])*iw)*this.h*.5;
-        proj[j+2]=iw;
+        // Behind the near plane retain homogeneous screen coordinates.
+        const iw=w<near?1:1/w;
+        proj[j]=(w+(a[0]*x+a[4]*y+a[8]*z+a[12]))*iw*this.w*.5;
+        proj[j+1]=(w-(a[1]*x+a[5]*y+a[9]*z+a[13]))*iw*this.h*.5;
+        proj[j+2]=w<near?w-near:iw;
         let l=1;
         if(light){
           const u=norms[i],v=norms[i+1],s=norms[i+2];
@@ -120,41 +149,48 @@ export class SoftwareRenderer{
       const soft=!!mat.map,alpha=mat.transparent?mat.opacity:1;
       for(let i=0;i<total;i+=3){
         const ia=(indices?indices[i]:i)*stride,ib=(indices?indices[i+1]:i+1)*stride,ic=(indices?indices[i+2]:i+2)*stride;
-        const az=proj[ia+2],bz=proj[ib+2],cz=proj[ic+2];
-        if(az<0||bz<0||cz<0)continue;
-        const ax=proj[ia],ay=proj[ia+1],bx=proj[ib],by=proj[ib+1],cx=proj[ic],cy=proj[ic+1];
-        const abx=bx-ax,aby=by-ay,acx=cx-ax,acy=cy-ay;
-        const det=abx*acy-aby*acx;
-        if(Math.abs(det)<.025||(det>0&&mat.side!==T.DoubleSide))continue;
-        const x0=Math.max(0,Math.ceil(Math.min(ax,bx,cx)-.5)),x1=Math.min(this.w-1,Math.floor(Math.max(ax,bx,cx)-.5));
-        const y0=Math.max(0,Math.ceil(Math.min(ay,by,cy)-.5)),y1=Math.min(this.h-1,Math.floor(Math.max(ay,by,cy)-.5));
-        if(x1<x0||y1<y0)continue;
-        const ux=acy/det,uy=-acx/det,vx=-aby/det,vy=abx/det;
-        const r=proj[ia+3],g=proj[ia+4],b=proj[ia+5];
-        const ur=proj[ib+3]-r,ug=proj[ib+4]-g,ub=proj[ib+5]-b;
-        const vr=proj[ic+3]-r,vg=proj[ic+4]-g,vb=proj[ic+5]-b;
-        for(let y=y0;y<=y1;y++){
-          let u=(x0+.5-ax)*ux+(y+.5-ay)*uy,v=(x0+.5-ax)*vx+(y+.5-ay)*vy;
-          let k=y*this.w+x0;
-          for(let x=x0;x<=x1;x++,u+=ux,v+=vx,k++){
-            if(u<-.00001||v<-.00001||u+v>1.00001)continue;
-            const depth=az+(bz-az)*u+(cz-az)*v;
-            if(mat.depthTest&&depth<this.z[k])continue;
-            const rr=r+ur*u+vr*v,gg=g+ug*u+vg*v,bb=b+ub*u+vb*v;
-            if(alpha===1){
-              this.pixels[k]=pack(rr,gg,bb);this.z[k]=depth;
-            }else{
-              let f=alpha;
-              if(soft){
-                const uv=attr.uv.array,ai=ia/3,bi=ib/3,ci=ic/3;
-                const s=(1-u-v)*uv[ai]+u*uv[bi]+v*uv[ci]-.5;
-                const t=(1-u-v)*uv[ai+1]+u*uv[bi+1]+v*uv[ci+1]-.5;
-                f*=Math.min(1,Math.max(0,2-8*(s*s+t*t)));
-              }
-              const old=this.pixels[k],w=1-f;
-              this.pixels[k]=pack(rr*f+(old&255)*w,gg*f+((old>>8)&255)*w,bb*f+((old>>16)&255)*w);
-            }
+        if(proj[ia+2]>0&&proj[ib+2]>0&&proj[ic+2]>0){
+          this.triangle(ia,ib,ic,mat,attr,soft,alpha);
+        }else if(!soft&&(proj[ia+2]>0||proj[ib+2]>0||proj[ic+2]>0)){
+          const count=clip(ia,ib,ic);
+          for(let j=2;j<count;j++)this.triangle(polygon[0],polygon[j-1],polygon[j],mat,attr,soft,alpha);
+        }
+      }
+    }
+  }
+  triangle(ia,ib,ic,mat,attr,soft,alpha){
+    const az=proj[ia+2],bz=proj[ib+2],cz=proj[ic+2];
+    const ax=proj[ia],ay=proj[ia+1],bx=proj[ib],by=proj[ib+1],cx=proj[ic],cy=proj[ic+1];
+    const abx=bx-ax,aby=by-ay,acx=cx-ax,acy=cy-ay;
+    const det=abx*acy-aby*acx;
+    if(Math.abs(det)<.025||(det>0&&mat.side!==T.DoubleSide))return;
+    const x0=Math.max(0,Math.ceil(Math.min(ax,bx,cx)-.5)),x1=Math.min(this.w-1,Math.floor(Math.max(ax,bx,cx)-.5));
+    const y0=Math.max(0,Math.ceil(Math.min(ay,by,cy)-.5)),y1=Math.min(this.h-1,Math.floor(Math.max(ay,by,cy)-.5));
+    if(x1<x0||y1<y0)return;
+    const ux=acy/det,uy=-acx/det,vx=-aby/det,vy=abx/det;
+    const r=proj[ia+3],g=proj[ia+4],b=proj[ia+5];
+    const ur=proj[ib+3]-r,ug=proj[ib+4]-g,ub=proj[ib+5]-b;
+    const vr=proj[ic+3]-r,vg=proj[ic+4]-g,vb=proj[ic+5]-b;
+    for(let y=y0;y<=y1;y++){
+      let u=(x0+.5-ax)*ux+(y+.5-ay)*uy,v=(x0+.5-ax)*vx+(y+.5-ay)*vy;
+      let k=y*this.w+x0;
+      for(let x=x0;x<=x1;x++,u+=ux,v+=vx,k++){
+        if(u<-.00001||v<-.00001||u+v>1.00001)continue;
+        const depth=az+(bz-az)*u+(cz-az)*v;
+        if(mat.depthTest&&depth<this.z[k])continue;
+        const rr=r+ur*u+vr*v,gg=g+ug*u+vg*v,bb=b+ub*u+vb*v;
+        if(alpha===1){
+          this.pixels[k]=pack(rr,gg,bb);this.z[k]=depth;
+        }else{
+          let f=alpha;
+          if(soft){
+            const uv=attr.uv.array,ai=ia/3,bi=ib/3,ci=ic/3;
+            const s=(1-u-v)*uv[ai]+u*uv[bi]+v*uv[ci]-.5;
+            const t=(1-u-v)*uv[ai+1]+u*uv[bi+1]+v*uv[ci+1]-.5;
+            f*=Math.min(1,Math.max(0,2-8*(s*s+t*t)));
           }
+          const old=this.pixels[k],w=1-f;
+          this.pixels[k]=pack(rr*f+(old&255)*w,gg*f+((old>>8)&255)*w,bb*f+((old>>16)&255)*w);
         }
       }
     }

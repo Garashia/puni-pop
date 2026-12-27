@@ -1,10 +1,16 @@
 # PUNI POP!　ぷにポップ
 
-**[ブラウザであそぶ](https://garashia.github.io/puni-pop/?v=3)**　·　[ゲームとエディタをまとめて入手](https://github.com/Garashia/puni-pop/archive/refs/heads/main.zip)　·　[マップスタジオの使い方](editor/README.md)
+**[ブラウザであそぶ](https://garashia.github.io/puni-pop/?v=4)**　·　[ゲームとエディタをまとめて入手](https://github.com/Garashia/puni-pop/archive/refs/heads/main.zip)　·　[マップスタジオの使い方](editor/README.md)
 
 ぽよんと着地したところでもう一度ジャンプ。空中で体の一部を撃てば、反動で着地点を変えられます。金のしずくを集めて、空島の奥にある金色のリングをくぐろう。
 
-## [ぷにっと道場で試す](https://garashia.github.io/puni-pop/?practice=1&v=3)
+## [ゴール演出を見る](https://garashia.github.io/puni-pop/?demo=finish&v=4)
+
+リンク先で「ゴール演出を見る」をタップすると、最初の島のゴール直前から自動で走ります。金のリングを跳び抜け、空中でくるっと一回転。ぷにゅっと着地したら、王冠をかぶってウインク！ 「もう一度見る」で繰り返せます。デモの記録は保存しません。
+
+本編も自作マップも、必要な数のしずくを集めてリングに近づくとゴールです。その瞬間にタイムが決まり、続く約2.8秒の演出は記録に含まれません。端末の「視差効果を減らす」などの設定に対応したブラウザでは、空中の横回転とカメラの回り込みを抑え、紙吹雪を減らします。
+
+## [ぷにっと道場で試す](https://garashia.github.io/puni-pop/?practice=1&v=4)
 
 正面のピンクの敵にそのまま走り込むと、スライムが目をつぶってぺしゃんこになり、弾かれてしぶきに変わります。約0.72秒後に復帰して、水色のバリアが1.2秒間、敵・トゲ・回転バーから体を守ります。落下には注意してください。
 
