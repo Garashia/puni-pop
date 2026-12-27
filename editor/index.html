@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PUNI POP · Map Studio</title>
+<link rel="stylesheet" href="/editor/studio.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="46" height="40" viewBox="0 0 46 40" aria-hidden="true">
+      <path fill="#4de5d9" d="M9 37C-3 33 3 20 8 15Q13 7 20 5C25 4 25 -1 28 1C32 4 26 6 32 9C43 15 46 28 41 33C35 40 15 39 9 37Z"/>
+      <g fill="#18264a"><ellipse cx="17" cy="22" rx="2" ry="4"/><ellipse cx="31" cy="22" rx="2" ry="4"/></g>
+      <path d="M21 26Q24 30 27 26" fill="none" stroke="#18264a" stroke-width="2" stroke-linecap="round"/>
+      <ellipse cx="13" cy="14" rx="5" ry="2.5" transform="rotate(-40 13 14)" fill="white"/>
+      <path fill="#ffd949" d="M39 0L41 5L46 7L41 9L39 14L37 9L32 7L37 5Z"/>
+    </svg>
+    <div><b>PUNI <i>POP</i></b><small>MAP STUDIO</small></div>
+  </div>
+  <button id="project" title="マップ設定"><span id="title"></span><span id="dirty"></span><i data-i="edit"></i></button>
+  <div class="stretch"></div>
+  <button id="new" data-i="plus" title="新規作成"></button>
+  <button id="open" title="開く・読み込み"><i data-i="folder"></i><span>開く</span></button>
+  <button id="save" title="保存（Ctrl + S）"><i data-i="save"></i><span>保存</span></button>
+  <button id="export" title=".gamemap をダウンロード"><i data-i="export"></i><span>書き出し</span></button>
+  <button id="play"><i data-i="play"></i>テスト</button>
+</header>
+<main>
+  <aside id="left">
+    <nav id="tabs">
+      <button data-tab="parts" class="active">パーツ</button>
+      <button data-tab="stamps">一括配置</button>
+      <button data-tab="layers">一覧</button>
+    </nav>
+    <div id="filter"><i data-i="search"></i><input id="search" placeholder="名前・ID で検索" type="search" aria-label="パーツ検索"></div>
+    <div id="library" class="scroll"></div>
+  </aside>
+  <section id="stage">
+    <canvas id="canvas" tabindex="0" aria-label="3D マップ編集領域"></canvas>
+    <div class="strip">
+      <div class="pad">
+        <button id="undo" data-i="undo" title="元に戻す（Ctrl + Z）"></button>
+        <button id="redo" data-i="redo" title="やり直す（Ctrl + Y）"></button>
+      </div>
+      <div class="pad">
+        <button id="pointer" data-i="pointer" class="active" title="選択・移動（Esc）"></button>
+        <button id="pan" data-i="pan" title="視点を平行移動"></button>
+        <button id="grid" data-i="grid" class="active" title="グリッド表示"></button>
+        <label class="snap"><select id="step" title="グリッド間隔">
+          <option value=".05">0.05</option><option value=".25">0.25</option>
+          <option value=".5" selected>0.5</option><option>1</option><option>2</option><option>5</option>
+        </select></label>
+      </div>
+      <div class="pad">
+        <button id="home" data-i="home" title="全体表示（Home）"></button>
+        <button id="top" data-i="top" title="真上から見る"></button>
+        <button id="focus" data-i="focus" title="選択に寄る（F）"></button>
+      </div>
+    </div>
+    <div id="actions" class="pad" hidden>
+      <button id="copy" title="複製（Ctrl + D）"><i data-i="copy"></i>複製</button>
+      <button id="remove" title="削除（Delete）"><i data-i="trash"></i>削除</button>
+    </div>
+    <div id="zoom" class="pad">
+      <button id="closer" data-i="plus" title="拡大"></button>
+      <button id="farther" data-i="minus" title="縮小"></button>
+    </div>
+    <div id="placing" hidden><span></span><label><input id="repeat" type="checkbox">連続</label>
+      <button id="cancel" data-i="close" title="配置終了"></button></div>
+    <div id="hint"></div>
+    <div id="mobile">
+      <button id="libOpen"><i data-i="plus"></i>パーツ</button>
+      <button id="inspectOpen"><i data-i="edit"></i>設定</button>
+    </div>
+    <div id="toast" role="status" hidden></div>
+  </section>
+  <aside id="right">
+    <nav><b id="panelTitle">マップ設定</b><div class="stretch"></div><button id="deselect" title="選択を解除" data-i="close"></button></nav>
+    <div id="properties" class="scroll"></div>
+  </aside>
+</main>
+<footer>
+  <span id="status"></span>
+  <button id="check"><i data-i="check"></i>マップ検査</button>
+  <div class="stretch"></div>
+  <span id="coord"></span>
+  <button id="source"><i data-i="code"></i>JSON</button>
+  <button id="help"><i data-i="help"></i>使い方</button>
+</footer>
+<dialog id="modal">
+  <nav><b id="modalTitle"></b><div class="stretch"></div><button data-i="close" title="閉じる" onclick="this.closest('dialog').close()"></button></nav>
+  <div id="content" class="scroll"></div>
+</dialog>
+<input id="upload" type="file" accept=".gamemap,.json,.txt" hidden>
+<script type="module" src="/editor/studio.js"></script>
+</body>
+</html>

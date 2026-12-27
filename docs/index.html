@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#50c7ff">
+<meta name="description" content="ぷにぷに跳ねて、からだを発射！ 金のしずくを集めて空島を駆ける3Dアクション。">
+<title>PUNI POP! ｜ ぷにポップ</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="preload" href="./game/bubble.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+  <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff481"/><stop offset=".62" stop-color="#ffca28"/><stop offset="1" stop-color="#ff8c0a"/></linearGradient>
+  <linearGradient id="aqua" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".45" stop-color="#c3ffff"/><stop offset="1" stop-color="#32ddff"/></linearGradient>
+  <symbol id="gem" viewBox="0 0 42 50">
+    <path d="M21 3C19 12 5 21 5 31a16 16 0 0 0 32 0C37 21 23 12 21 3Z" fill="url(#sun)" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+    <ellipse cx="14" cy="25" rx="2.5" ry="5.3" transform="rotate(32 14 25)" fill="white"/>
+    <path d="M17 32v3m8-3v3" stroke="#703805" stroke-width="3" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="coin" viewBox="0 0 44 44">
+    <circle cx="22" cy="22" r="19" fill="url(#sun)" stroke="white" stroke-width="3"/>
+    <circle cx="22" cy="22" r="14.3" fill="none" stroke="#e88a05" stroke-width="2"/>
+    <path d="m22 10 3.3 7.4 8.2 1.1-5.9 5.6 1.4 8-7-4-7 4 1.4-8-5.9-5.6 8.2-1.1Z" fill="#fff4a4"/>
+  </symbol>
+  <symbol id="sound" viewBox="0 0 32 32"><path d="M4 12h6l7-6v20l-7-6H4Z" fill="currentColor" stroke="currentColor" stroke-linejoin="round" stroke-width="2.5"/><path d="M22 11a7 7 0 0 1 0 10m4-14a14 14 0 0 1 0 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3"/></symbol>
+  <symbol id="flag" viewBox="0 0 32 32"><path d="M6 29V4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M7 4C14 0 19 9 28 4v15c-8 6-14-4-21 0Z" fill="currentColor"/></symbol>
+  <symbol id="view" viewBox="0 0 32 32"><path d="M4 10h6l2-4h8l2 4h6v16H4Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><circle cx="16" cy="18" r="4.5" fill="none" stroke="currentColor" stroke-width="3"/></symbol>
+</defs>
+</svg>
+<main id="game">
+<canvas id="scene" aria-label="ぷにポップ 3Dゲーム画面"></canvas>
+<div id="hud">
+  <div id="brand">
+    <svg class="logo" viewBox="0 0 316 87" role="img" aria-label="PUNI POP!">
+      <g transform="rotate(-4 150 46) skewX(-5)" stroke-linejoin="round" font-size="68" letter-spacing="-2" font-family="Pop,sans-serif">
+        <g id="letters"><text x="14" y="64">PUNI<tspan dx="10">POP!</tspan></text></g>
+        <use href="#letters" stroke="#2072a0" stroke-width="19" y="4"/>
+        <use href="#letters" stroke="white" stroke-width="19"/>
+        <use href="#letters" stroke="#153967" stroke-width="11" y="2"/>
+        <use href="#letters" stroke="#153967" stroke-width="10"/>
+        <text x="14" y="64" fill="url(#aqua)">PUNI<tspan dx="10" fill="url(#sun)">POP!</tspan></text>
+      </g>
+    </svg>
+    <button id="stage" class="pill" aria-label="コース選択">
+      <span id="number">01</span><b id="name">そよかぜの丘</b><i></i>
+    </button>
+  </div>
+  <div id="scores">
+    <div class="pill score" id="gems" title="金のしずく / ゴールに必要な数"><svg><use href="#gem"/></svg><strong id="count">0</strong><span>/</span><strong id="needed">3</strong></div>
+    <div class="pill score" id="coins" title="星コイン"><svg><use href="#coin"/></svg><strong id="money">0</strong></div>
+    <button id="mute" class="round" aria-label="音のオン・オフ"><svg><use href="#sound"/></svg></button>
+    <button id="pause" class="round" aria-label="ポーズ"><svg viewBox="0 0 32 32"><path d="M10 7v18M22 7v18" stroke="currentColor" stroke-linecap="round" stroke-width="6.5"/></svg></button>
+  </div>
+  <button id="center" class="round" aria-label="カメラを正面に戻す"><svg><use href="#view"/></svg></button>
+  <div id="hint" role="status" hidden></div>
+  <div id="joystick" aria-label="移動スティック">
+    <div id="base"><i></i><i></i><i></i><i></i><div id="knob"></div></div>
+  </div>
+  <div id="actions">
+    <button id="fire" class="action" aria-label="発射（長押しでためる）">
+      <svg viewBox="0 0 72 64" fill="white">
+        <path d="M7 45 25 32M15 54l12-9M32 55l5-5" fill="none" stroke="white" stroke-linecap="round" stroke-width="5"/>
+        <path d="M58 7C46 5 26 18 23 29c-2 11 9 20 19 18 14-3 24-24 23-34q-1-6-7-6Z"/>
+        <ellipse cx="52" cy="19" rx="7" ry="4" fill="#39b7ff" transform="rotate(-32 52 19)"/>
+        <circle cx="15" cy="25" r="4"/><circle cx="51" cy="54" r="3"/>
+      </svg>
+      <span>発射</span>
+      <div id="mass"><i></i></div>
+    </button>
+    <button id="jump" class="action" aria-label="ジャンプ">
+      <svg viewBox="0 0 72 64" fill="white">
+        <path d="M30 47q-3 0-3-4V30H14q-7 0-2-6L32 5q4-4 8 0l20 19q5 6-2 6H45v13q0 4-3 4Z"/>
+        <path d="M19 55q17 7 34 0" stroke="white" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+      </svg>
+      <span>ジャンプ</span>
+    </button>
+  </div>
+  <div id="keys" class="pill"><span><kbd>WASD</kbd> 移動</span><span><kbd>Space</kbd> ジャンプ</span><span><kbd>J</kbd> ため撃ち</span><span><svg><use href="#view"/></svg> ドラッグ</span></div>
+  <div id="tips" class="pill">左で移動　右をドラッグで視点変更</div>
+</div>
+<div id="modal" hidden>
+  <section role="dialog" aria-modal="true" aria-labelledby="heading">
+    <button class="round" id="close" aria-label="閉じる">×</button>
+    <div id="eyebrow">PUNI POP!</div>
+    <h1 id="heading">ひとやすみ</h1>
+    <p id="caption"></p>
+    <div id="options"></div>
+    <div id="help" hidden>
+      <p><strong>金のしずく</strong>を必要な数だけ集めて、金色のリングをくぐろう。全部集めてもOK！</p>
+      <dl>
+        <dt>移動</dt><dd>左スティック ／ WASD・矢印</dd>
+        <dt>視点</dt><dd>画面をドラッグ ／ Q・E で回転、C で正面に戻す</dd>
+        <dt>ジャンプ</dt><dd>赤ボタン ／ スペース。走って着地に合わせてもう一度跳ぶと３段まで高くなる。壁でも跳べるよ。</dd>
+        <dt>発射</dt><dd>青ボタン ／ J。長押しでためて離すと発射。的や木箱、敵を狙おう。空中では一度だけ反動で浮けるよ。</dd>
+        <dt>回復</dt><dd>体は時間で戻る。星コインで早く回復。青い旗に触れると復帰地点が変わるよ。</dd>
+        <dt>ポーズ</dt><dd>右上の Ⅱ ／ Esc。R で旗に戻る。</dd>
+      </dl>
+    </div>
+    <div id="error" role="alert" hidden></div>
+  </section>
+</div>
+<div id="loading">PUNI POP!</div>
+<input id="import" type="file" accept=".gamemap,.txt,.json" hidden>
+</main>
+<script type="module" src="./game/app.js"></script>
+</body>
+</html>
