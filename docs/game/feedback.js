@@ -40,6 +40,10 @@ export function feedback(name,o,world,actor,audio,t){
       if(o.cause!=='fall')shake(t,.128,.31);
       break;
     }
+    case 'ouch':say(t,'ぷぎゅっ！','hurt',null,'からだが減った！',.6);actor.wave(o,'#fff593',1.4,.32,true);shake(t,.1,.25);pop('bodyMeter');break;
+    case 'slam':actor.wave(o,'#ffd98a',2.2,.2);shake(t,.14,.35);break;
+    case 'kingdown':say(t,'やったー！','gold',{x:o.x,y:o.y+2,z:o.z},'',1);shake(t,.16,.5);break;
+    case 'launch':shake(t,.08,.4);break;
     case 'pop':
       actor.burst(o,'#26d5ff',22,1.32);actor.burst(o,'#e1fffc',9);
       actor.wave(o,'#d2ffff',1.42,.39,true);audio.play('splash');break;

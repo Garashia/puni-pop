@@ -1,6 +1,6 @@
 import * as T from './three.module.min.js';
 import {RoundedBoxGeometry} from './RoundedBoxGeometry.js';
-import {THROUGH} from './finish.js?v=4';
+import {THROUGH} from './finish.js?v=5';
 const PI=Math.PI, TAU=2*PI;
 const themes={
   meadow:['#46beff','#c4f7ff','#8ce451','#54be54','#f7b465','#e38b51','#49cc81','#94df46','#77caee'],
@@ -229,7 +229,7 @@ function windmill(g,c,animate){
 const coinRim=new T.TorusGeometry(.257,.033,6,24);
 const jewelGeo=new T.LatheGeometry([[0,-.55],[.25,-.51],[.43,-.36],[.5,-.15],[.49,.04],[.4,.24],[.22,.48],[.055,.8],[0,.84]].map(([x,y])=>new T.Vector2(x,y)),24);
 // Keep collectible transforms on the CPU. Draw each shape/material pair once.
-function batchPickups(scene,root,animate){
+export function batchPickups(scene,root,animate){
   const sets=new Map();
   root.traverse(m=>{
     if(!m.isMesh)return;
@@ -569,6 +569,9 @@ function prop(g,o,pal,animate,detail,pools){
       });break;}
   }
 }
+const single=(g,o)=>{const a=[];prop(g,o,themes.meadow,a,false,[]);return a[0];};
+export const modelGem=single,modelCoin=single;
+export const goalModel=(g,o,animate)=>prop(g,o,themes.meadow,animate,false,[]);
 export function build(world,scene){
   seed=483;const pal=themes[world.map.theme],staticRoot=group(scene),background=group(scene),animate=[];
   const skyMesh=sky(scene,background,pal,world,animate);

@@ -15,7 +15,7 @@ svg{display:block;width:1em;height:1em;overflow:visible}
 .pill,.round{display:flex;align-items:center;justify-content:center;border-radius:100px;background:var(--glass);border:2px solid #ffffffe6;box-shadow:0 3px 0 #105b9040}
 #brand{position:absolute;left:var(--left);top:calc(var(--top) - 7px);width:clamp(172px,20vw,255px)}
 .logo{width:100%;height:auto;filter:drop-shadow(0 3px 2px #107aae2e)}
-#stage{margin:5px 0 0 5px;max-width:100%;padding:3px 12px 3px 4px;gap:8px;line-height:1}
+#stage{margin:5px 0 0 5px;width:max-content;max-width:calc(100% + 34px);padding:3px 12px 3px 4px;gap:8px;line-height:1}
 #number{font:19px Pop,sans-serif;border-radius:19px;padding:2px 10px;color:var(--ink);background:#ffe35c}
 #name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;letter-spacing:.03em}
 #stage i{width:7px;height:7px;border:solid white;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 2px 4px 0;flex-shrink:0}
@@ -150,3 +150,43 @@ h1{font-size:27px;margin:2px 0 9px;line-height:1.4;overflow-wrap:anywhere}
   .results #caption{font-size:12px;margin:4px 0 8px}.results h1{font-size:20px}
   .results #options{gap:7px}.results #options button{padding:4px;min-height:38px;font-size:14px}
 }
+
+
+/* Conversation, objectives and world titles. */
+#speak{position:absolute;right:calc(var(--right) + 1.02 * var(--jump));bottom:calc(var(--bottom) + 1.72 * var(--jump));display:flex;align-items:center;gap:8px;padding:9px 17px 10px 11px;border-radius:40px;border:3px solid #fff;background:linear-gradient(#7af0a5,#1fc27c);box-shadow:0 5px #12824f,0 8px 12px #0d533a4d,inset 0 3px #c5ffd8;font-size:clamp(14px,2.6vmin,19px);text-shadow:0 2px #147a4d;animation:pop .18s ease-out}
+#speak svg{font-size:1.65em}#speak kbd{text-shadow:none}
+#quest{position:absolute;left:var(--left);top:calc(var(--top) + clamp(172px,16.6vw,190px));padding:5px 15px;font-size:14px;background:#7b2f86d9}
+.chatting #actions,.chatting #joystick,.chatting #hint,.chatting #center,.chatting #speak,.chatting #keys,.chatting #tips{opacity:0;pointer-events:none}
+#talk{position:fixed;left:50%;bottom:max(3.4vh,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(760px,94vw);min-height:138px;padding:30px 34px 24px;background:#fffdf4;color:#253a63;border:5px solid #fff;outline:3px solid #2b6fae;border-radius:34px;box-shadow:0 8px 0 #1d4f8060,0 18px 40px #0a2b5055;z-index:6;cursor:pointer;touch-action:none;animation:pop .16s ease-out}
+#talk b{position:absolute;left:26px;top:-21px;padding:4px 20px 5px;border-radius:30px;background:linear-gradient(#ffa562,#f7683f);color:#fff;border:3px solid #fff;font-size:16px;box-shadow:0 3px #bc4a2a;text-shadow:0 1px #a5401f}
+#talk b:empty{display:none}
+#talk p{margin:0;font-size:clamp(16px,2.5vmin,21px);line-height:1.75;white-space:pre-line;min-height:3.4em;overflow-wrap:anywhere}
+#talk i{position:absolute;right:26px;bottom:15px;width:0;height:0;border:10px solid transparent;border-top:14px solid #f7683f;border-bottom:0;animation:nod .55s ease-in-out infinite alternate}
+#talk.typing i,#talk.asking i{display:none}
+@keyframes nod{to{transform:translateY(6px)}}
+#talk .choices{display:flex;gap:12px;justify-content:flex-end;margin-top:4px}
+#talk .choices button{min-width:112px;padding:9px 20px;border-radius:26px;color:#fff;background:linear-gradient(#37cdff,#0d8fea);box-shadow:0 4px #0b67ae;border:3px solid #fff}
+#talk .choices button+button{background:linear-gradient(#a9b6cd,#7787a5);box-shadow:0 4px #55637e}
+#talk .choices button.on{outline:3px solid #ffcf33}
+#talk.board{background:linear-gradient(#ffe6b4,#fbd592);outline-color:#a5633a;color:#60391f}
+#talk.board b{background:linear-gradient(#b8764a,#8f5531);box-shadow:0 3px #643819;text-shadow:none}
+#titleCard{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:0 0 max(11vh,env(safe-area-inset-bottom)) max(6vw,env(safe-area-inset-left));z-index:7;cursor:pointer;background:linear-gradient(transparent 52%,#0c2c5a96);touch-action:none}
+#titleCard:before,#titleCard:after{content:"";position:absolute;left:0;right:0;height:6.5vh;background:#0c1c3c}#titleCard:before{top:0}#titleCard:after{bottom:0}
+#titleCard small{font:400 clamp(17px,3.2vmin,30px) Pop,sans-serif;letter-spacing:.13em;color:#ffe55e;text-shadow:0 2px #14305c;animation:slide .7s .2s both}
+#titleCard strong{font-size:clamp(36px,8.6vmin,84px);line-height:1.2;paint-order:stroke fill;-webkit-text-stroke:.14em #14305c;animation:slide .7s .32s both}
+#titleCard span{margin-top:8px;font-size:14px;opacity:.9;animation:slide .7s .9s both}
+@keyframes slide{from{transform:translateX(-46px);opacity:0}}
+#options .drop{display:grid;grid-template-columns:34px 1fr;gap:2px 10px;text-align:left;align-items:center}
+#options .drop svg{width:28px;height:34px;grid-row:1/3}#options .drop.todo svg{filter:grayscale(1) opacity(.45)}
+#options .drop small{grid-column:2;font-weight:600;line-height:1.5}#options .drop.on{border-color:#ffc21f;background:#fff9dd}
+#options button.world{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:66px;color:#fff;border:3px solid #fff;text-shadow:0 1px 3px #12305d99;font-size:17px}
+#options button.world small{opacity:1;font-size:12px;text-align:left;max-width:100%}
+.world.breeze,#options button.world.breeze{background:linear-gradient(115deg,#49c95c,#2ba8e8);box-shadow:0 4px #1d7f8f}
+#options button.world.soda{background:linear-gradient(115deg,#66d4f5,#f58fc6);box-shadow:0 4px #8c6db0}
+#options button.world.dash{background:linear-gradient(115deg,#ff9a3c,#c747a6);box-shadow:0 4px #97386c}
+#options button.world.cosmos{background:linear-gradient(115deg,#3b3fae,#a24fd6);box-shadow:0 4px #38257d}
+#options button.world.primary{outline:3px solid #ffd52e}
+@media (pointer:coarse),(max-width:990px){#speak kbd{display:none}}
+@media (max-width:750px),(max-height:520px){#quest{top:calc(var(--top) + 118px);padding:3px 11px;font-size:12px}#talk{min-height:104px;padding:22px 22px 16px;border-width:4px;border-radius:26px}#talk b{font-size:14px;top:-18px}#speak{right:calc(var(--right) + .2 * var(--jump));bottom:calc(var(--bottom) + 2.2 * var(--jump))}}
+@media (max-width:600px){#quest{top:calc(var(--top) + 104px)}}
+@media (max-height:480px){#speak{right:calc(var(--right) + 2.35 * var(--jump));bottom:calc(var(--bottom) + .5 * var(--jump))}#talk p{font-size:15px;line-height:1.55}}
