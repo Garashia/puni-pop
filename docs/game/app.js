@@ -1,20 +1,27 @@
 import * as T from './three.module.min.js';
-import {World,clamp,top,MIN_SHOT} from './physics.js?v=4';
-import {build,dispose} from './art.js?v=4';
-import {Celebration} from './celebration.js?v=4';
-import {PlayerArt} from './player.js?v=4';
-import {feedback,resetCues,shakeCamera,drawCues} from './feedback.js?v=3';
-import {Sound} from './audio.js?v=4';
+import {World,clamp,top,MIN_SHOT} from './physics.js?v=5';
+import {build,dispose} from './art.js?v=5';
+import {Celebration} from './celebration.js?v=5';
+import {PlayerArt} from './player.js?v=5';
+import {feedback,resetCues,shakeCamera,drawCues} from './feedback.js?v=5';
+import {Sound} from './audio.js?v=5';
+import {Realm} from './realm/sim.js?v=5';
+import {RealmView} from './realm/view.js?v=5';
+import {Rig} from './realm/rig.js?v=5';
+import {Talk,questLine,dropList} from './realm/talk.js?v=5';
 
 const $=id=>document.getElementById(id);
+// Large worlds are built by code. Small box maps come from .gamemap files.
 const courses=[
-  ['breeze','そよかぜの丘'],['soda','ソーダ氷河'],['mill','夕焼けの風車島'],['cosmos','星くずサーカス']
+  ['breeze','そよかぜ王国','まるごと探検できる 空の島'],['soda','ソーダ大雪山','山頂から すべりおりる 雪の国'],
+  ['dash','夕焼けハイウェイ','レールとループを 駆けぬける'],['cosmos','星くずギャラクシー','重力のちがう 星から星へ']
 ];
 const get=k=>{try{return localStorage.getItem('puni-'+k);}catch{return null;}};
 const save=(k,v)=>{try{localStorage.setItem('puni-'+k,v);}catch{}};
 const audio=new Sound();
 const softness=[.65,1,1.28],labels=['もちっ','ぷるん','ぷるっぷる'];
 let feel=['0','1','2'].includes(get('feel'))?+get('feel'):2;
+let rig=null,talk=null,run=null;const lands=new Map();
 let world,art,actor,scene,renderer,course=0,page='',busy=false,t=1,carry=0,last=0,notice='',until=0;
 let playingView=0,finale=null,demoReady=false;
 let yaw=0,incline=.475,dist=7.54,trackY=0,wait=false,firePointer=null;
@@ -27,15 +34,37 @@ const alias=i=>String(i+1).padStart(2,'0');
 const fmt=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')+'.'+String(Math.floor(n*100)%100).padStart(2,'0');
 function toast(msg,secs=2){notice=msg;until=t+secs;}
 function change(id,str){const s=String(str);if($(id).textContent!==s)$(id).textContent=s;}
+function keep(){if(world?.realm&&course>=0&&!world.won&&(world.gems||world.coins))save('run-'+courses[course][0],JSON.stringify(world.snapshot()));}
 function event(name,o){
+  if(!world)return;
   audio.play(name,o.combo);
   feedback(name,o,world,actor,audio,t);
   switch(name){
+    case 'note':toast(o.text,2.4);break;
+    case 'piece':actor.burst(o,'#ff6a86',12);toast(o.label+' '+o.n+' / '+o.total,1.6);break;
+    case 'reveal':release();until=0;break;
+    case 'talk':release();until=0;talk.open(o);break;
+    case 'page':talk.page();break;
+    case 'hush':talk.close();break;
+    case 'notice':actor.wave({x:o.x,y:o.y+1.4,z:o.z},'#ff5a6b',.8,0,true);break;
+    case 'ping':actor.burst({x:o.x,y:o.y+1,z:o.z},'#5dffb0',14);break;
+    case 'slam':actor.burst(o,'#ffd98a',16,1.5);break;
+    case 'dizzy':toast('目をまわした！ いまだ！',1.6);break;
+    case 'clank':toast('目をまわすまで 待とう！',1.4);break;
+    case 'kingwake':toast((o.name||'キングぷんぷん')+' が あらわれた！',1.6);break;
+    case 'kingdown':actor.burst(o,'#ffe14a',34,2.2);actor.burst(o,'#ff7bd0',28,1.8);break;
+    case 'rail':case 'arrive':actor.burst(o,'#fff3a0',12);break;
+    case 'grind':actor.burst(o,'#ffd84a',2,.8);break;
+    case 'launch':actor.burst(o,'#fff3a0',22,1.4);break;
+    case 'dive':actor.burst(o,'#bdf3ff',16,1.1);break;
+    case 'ouch':actor.gel.impact();actor.burst(o,'#57deff',14,1.1);break;
+    case 'count':toast(o.n>0?String(o.n):'スタート！',.9);break;
     case 'hurt':release();until=0;break;
     case 'low':toast('体が小さいよ！ ＋の池か青いかけらで回復',1.6);break;
     case 'jump':if(o.combo>1)toast(o.combo===2?'２段ジャンプ！':'３段ジャンプ！',.8);actor.burst(o,'#efffff',6,.72);break;
     case 'land':actor.burst(o,'#cafff3',5,.56);break;
     case 'gem':
+      if(world.realm){toast('しずく「'+o.name+'」'+(world.gems===world.map.need?' ── ゴールが開いた！':''),3);actor.burst(o,'#ffec46',30,1.6);keep();break;}
       toast(world.gems===world.map.need?'ゴールが開いた！ 金のリングへ':world.gems===world.total?'金のしずく コンプリート！':'金のしずくをゲット！');
       actor.burst(o,'#ffec46',23,1.38);break;
     case 'soak':actor.burst(o,'#7bffec',9,.86);if(o.mass<1)toast('溜めスライム池で回復中！',1.25);break;
@@ -45,10 +74,10 @@ function event(name,o){
     case 'bounce':audio.play('land');actor.burst(o,'#abfbff',7,.7);break;
     case 'splash':case 'shoot':actor.burst(o,'#30dbff',9);break;
     case 'burst':actor.burst(o,'#ff9666',15);break;
-    case 'return':lockView=0;actor.reset(softness[feel]);yaw=0;incline=.475;trackY=o.y;toast('復帰地点に戻ったよ',1.25);break;
-    case 'warp':trackY=o.y;actor.burst(o,'#c490ff',19);toast('雲のうらがえし！');break;
-    case 'save':actor.burst(o,'#66ff9b',13);toast('チェックポイント！');break;
-    case 'open':toast('スイッチ ON！ 扉が開いたよ');break;
+    case 'return':lockView=0;actor.reset(softness[feel]);if(rig){rig.set=false;rig.s=null;rig.behind();break;}yaw=0;incline=.475;trackY=o.y;toast('復帰地点に戻ったよ',1.25);break;
+    case 'warp':trackY=o.y;if(rig)rig.set=false;actor.burst(o,'#c490ff',19);toast('雲のうらがえし！');break;
+    case 'save':keep();actor.burst(o,'#66ff9b',13);toast('チェックポイント！');break;
+    case 'open':toast(world.realm?'カチッ！ どこかの扉が ひらいた！':'スイッチ ON！ 扉が開いたよ');break;
     case 'spring':case 'boost':actor.burst(o,'#fff690',14);break;
     case 'through':actor.burst(o,'#fff3a0',12,.86);break;
     case 'victoryLand':
@@ -57,14 +86,22 @@ function event(name,o){
     case 'win':
       release();resetCues();until=0;
       $('hud').hidden=true;
+      if(rig){camera.up.set(0,1,0);camera.fov=camera.aspect<1?64:54;camera.updateProjectionMatrix();camera.userData.far=0;run=world.snapshot();save('run-'+courses[course][0],'');}
       finale=new Celebration(scene,camera,actor,world.finish);
       if(course>=0){
         const id=courses[course][0];
-        save('time-'+id,Math.min(world.time,Number(get('time-'+id))||Infinity));
-        save('best-'+id,Math.max(world.gems,+get('best-'+id)));
+        save('time2-'+id,Math.min(world.time,Number(get('time2-'+id))||Infinity));
+        save('best2-'+id,Math.max(world.gems,+get('best2-'+id)));
+        const mark=world.rankMark=rank();if(mark)save('rank2-'+id,['C','B','A','S'][Math.max('CBAS'.indexOf(mark),'CBAS'.indexOf(get('rank2-'+id)||'C'))]);
       }
       wait=true;break;
   }
+}
+// S to C, from the time, drops, coins and misses of a run.
+function rank(){
+  const r=world.land?.rank;if(!r)return '';
+  const points=Math.max(0,1-Math.max(0,world.time-r.time)/r.time)*50+30*world.gems/world.total+Math.min(20,20*world.coins/r.coins)-world.falls*4;
+  return points>=84?'S':points>=68?'A':points>=48?'B':'C';
 }
 function setSound(on){
   audio.setEnabled(on);$('mute').classList.toggle('off',!on);$('mute').setAttribute('aria-pressed',String(on));save('audio',on?'1':'0');
@@ -95,10 +132,10 @@ function menu(kind='pause'){
   $('close').onclick=()=>kind==='pause'||kind==='courses'&&!world?.won?resume():menu(world.won?'clear':'pause');
   change('eyebrow','PUNI POP!');$('modal').querySelector('section').scrollTop=0;
   audio.pause(true);
-  const restart=()=>start(world.map,course);
+  const restart=()=>{if(world.realm){save('run-'+courses[course][0],'');startRealm(world.land,course);}else start(world.map,course);};
   if(kind==='clear'){
     const perfect=world.total>0&&world.gems===world.total;
-    change('eyebrow',perfect?'PERFECT!':'COURSE CLEAR!');
+    change('eyebrow',world.rankMark?'RANK '+world.rankMark:perfect?'PERFECT!':'COURSE CLEAR!');
     change('heading',perfect?'ぜんぶ集めた！':'コースクリア！');
     change('caption',world.map.name+'　'+fmt(world.time)+'\n金のしずく '+world.gems+' / '+world.total+'　星コイン '+world.coins+'　ミス '+world.falls);
     if(course===-3){
@@ -107,19 +144,28 @@ function menu(kind='pause'){
       option('本編であそぶ',()=>load(0));option('コースを選ぶ',()=>menu('courses'));
       return;
     }
+    if(world.realm&&!perfect&&!world.land.rank)option('のこりのしずくを集める',()=>startRealm(world.land,course,run),'primary');
     if(course>=0&&course+1<courses.length)option('次のコースへ',()=>load(course+1),'primary');
     option('もう一度あそぶ',restart);option('コースを選ぶ',()=>menu('courses'));
   }else if(kind==='courses'){
     change('heading','コースを選ぶ');change('caption','ベストタイムと集めた金のしずく');
-    courses.forEach(([id,name],i)=>option(alias(i)+'　'+name,()=>load(i),'course'+(i===course?' primary':''),get('time-'+id)?fmt(+get('time-'+id))+' ・ '+get('best-'+id)+'個':'—'));
+    courses.forEach(([id,name,about],i)=>{
+      let part='';try{part=JSON.parse(get('run-'+id)||'null');}catch{}
+      const b=option(alias(i)+'　'+name,()=>load(i),'course world '+id+(i===course?' primary':''),part?.drops?.length?'ぼうけん中 ・ しずく '+part.drops.length+'個':get('time2-'+id)?(get('rank2-'+id)?'ランク '+get('rank2-'+id)+' ・ ':'')+fmt(+get('time2-'+id))+' ・ '+get('best2-'+id)+'個':about);
+      b.dataset.world=id;
+    });
     option('EX　ぷにっと道場',()=>load(-2),'course'+(course===-2?' primary':''),'練習');
     option('自作マップを開く（.gamemap）',()=>$('import').click());
+  }else if(kind==='drops'){
+    change('heading','しずくリスト');change('caption',world.map.name+'　'+world.gems+' / '+world.total+'\n名前をタップすると 矢印で 案内するよ');
+    option('つづける',resume,'primary');
+    dropList(world,(o,b)=>{world.track=world.track===o.id?null:o.id;resume();if(world.track)toast('「'+o.name+'」へ 案内するよ',2);},$('options'));
   }else if(kind==='help'){
     change('heading','あそびかた');change('caption','');option('ゲームに戻る',resume,'primary');
   }else{
     change('heading',world.map.name);
     change('caption','金のしずく '+world.gems+' / '+world.total+'　星コイン '+world.coins+'　'+fmt(world.time));
-    option('つづける',resume,'primary');option('あそびかた',()=>menu('help'));
+    option('つづける',resume,'primary');if(world.realm)option('しずくリスト',()=>menu('drops'));option('あそびかた',()=>menu('help'));
     const jelly=option('弾力　'+labels[feel],()=>{
       feel=(feel+1)%3;save('feel',feel);actor.gel.softness=softness[feel];
       jelly.textContent='弾力　'+labels[feel];
@@ -128,8 +174,25 @@ function menu(kind='pause'){
     option('コースの最初から',restart);option('コースを選ぶ',()=>menu('courses'));
   }
 }
+function startRealm(land,i,saved=null){
+  const boot=(name,o)=>{if(world===next)event(name,o);},next=new Realm(land,boot,saved);
+  finale=null;camera.clearViewOffset();$('victory').setAttribute('hidden','');$('watch').hidden=true;demoReady=false;
+  const s=new T.Scene();
+  world=next;course=i;rig=new Rig(next,camera);
+  const view=new RealmView(next,s);
+  actor=new PlayerArt(s);if(scene)dispose(scene);scene=s;art=view;actor.reset(softness[feel]);
+  release();resetCues();talk.close();yaw=rig.yaw;until=0;notice='';lockView=playingView=0;
+  if(saved||reducedMotion.matches)rig.intro=null;
+  $('hud').classList.remove('playing');change('number',alias(i));change('name',land.info.name);change('needed',land.info.need);
+  $('titleCard').hidden=!rig.intro;change('titleName',land.info.name);change('titleEn',land.info.en);$('hud').hidden=!!rig.intro;
+  audio.theme(land.music||land.info.theme);busy=false;wait=false;resume();render(1/60);$('loading').hidden=true;
+  if(saved?.drops?.length)toast('つづきから！ しずく '+next.gems+'個',2.4);
+}
+function endTour(){if(rig)rig.intro=null;$('titleCard').hidden=true;$('hud').hidden=false;}
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 function start(map,i){
   const next=new World(map,event);
+  rig=null;talk?.close();$('titleCard').hidden=true;camera.up.set(0,1,0);camera.near=.055;camera.far=200;camera.userData.far=0;viewport();
   finale=null;camera.clearViewOffset();
   $('victory').setAttribute('hidden','');$('hud').hidden=i===-3;
   demoReady=i===-3;$('watch').hidden=!demoReady;
@@ -147,10 +210,23 @@ function failLoad(e){
 }
 async function load(i){
   if(busy)return;
-  busy=true;$('loading').hidden=false;
+  keep();busy=true;$('loading').hidden=false;
   try{
-    const id=i===-3?'breeze':i===-2?'practice':courses[i][0];
-    const res=await fetch('./maps/'+id+'.gamemap?v=3');
+    if(i>=0){
+      const id=courses[i][0];
+      // Give the browser a frame to show the loading screen.
+      await new Promise(r=>setTimeout(r,30));
+      let land=lands.get(id);
+      if(!land){
+        land=(await import('./worlds/'+id+'.js?v=5')).build();
+        // Large meshes are heavy on phones, so only the latest world stays.
+        lands.clear();lands.set(id,land);
+      }
+      let saved=null;try{saved=JSON.parse(get('run-'+id)||'null');}catch{}
+      startRealm(land,i,saved?.drops?saved:null);return;
+    }
+    const id=i===-3?'breeze':'practice';
+    const res=await fetch('./maps/'+id+'.gamemap?v=5');
     if(!res.ok)throw Error('マップを取得できません。');
     const map=await res.json();
     if(i===-3){
@@ -173,6 +249,7 @@ $('import').onchange=async e=>{
 };
 function recenter(){
   if(!canPlay())return;
+  if(rig){world.unlock();world.manual=null;rig.behind();return;}
   world.unlock();world.manual=null;yaw=0;incline=.475;world.p.fx=0;world.p.fz=-1;
 }
 function runDemo(){
@@ -180,7 +257,7 @@ function runDemo(){
   audio.unlock();demoReady=false;$('watch').hidden=true;
 }
 $('watch').onclick=runDemo;
-function canPlay(){return course!==-3&&!!world&&!busy&&!page&&!wait&&!world.won&&!world.hurt;}
+function canPlay(){return course!==-3&&!!world&&!busy&&!page&&!wait&&!world.won&&!world.hurt&&!world.dialog&&!rig?.intro;}
 function jump(){if(canPlay()){world.jump();$('jump').classList.add('active');}}
 function fireDown(){
   if(!canPlay())return;
@@ -198,11 +275,11 @@ function lock(o=null,cycle=false){
   if(!ok){
     event('deny',world.p);toast(cycle?'ほかに狙える相手がいないよ':'的・敵・木箱の方を向いて近づこう',1.4);return;
   }
-  audio.play('lock');incline=.475;
+  audio.play('lock');incline=.475;if(rig)rig.pitch=.34;
 }
 function projectedTarget(o){
   const a=world.sight(o);if(!a)return null;
-  const v=new T.Vector3(o.x,a.y,o.z);
+  const v=a.pt?new T.Vector3(...a.pt):new T.Vector3(o.x,a.y,o.z);
   const radius=innerHeight*camera.projectionMatrix.elements[5]*.45/v.distanceTo(camera.position);
   v.project(camera);
   if(Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1)return null;
@@ -238,7 +315,10 @@ window.addEventListener('keydown',e=>{
   if(e.code==='Escape'&&!e.repeat){
     if(!page)menu();else if(!$('close').hidden)$('close').click();return;
   }
+  if(rig?.intro&&!page){e.preventDefault();endTour();return;}
+  if(world?.dialog&&!page){e.preventDefault();if(!e.repeat)talk.key(e.code);return;}
   if(!canPlay())return;
+  if(['KeyF','Enter'].includes(e.code)&&world.near){e.preventDefault();world.talk();return;}
   if(['Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyJ','KeyC','KeyR'].includes(e.code))e.preventDefault();
   if(e.repeat)return;keys.add(e.code);
   if(e.code==='Space')jump();
@@ -254,7 +334,10 @@ window.addEventListener('keyup',e=>{
   if(e.code==='KeyJ')fireUp();
 });
 window.addEventListener('blur',release);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&canPlay())menu();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){keep();if(canPlay())menu();}});
+window.addEventListener('pagehide',keep);
+$('titleCard').onpointerdown=e=>{e.preventDefault();endTour();};
+$('speak').onpointerdown=e=>{e.preventDefault();if(canPlay()&&world.near)world.talk();};
 document.addEventListener('contextmenu',e=>e.preventDefault());
 function catchPointer(el,e){el.setPointerCapture(e.pointerId);e.preventDefault();}
 $('jump').onpointerdown=e=>{catchPointer($('jump'),e);jump();};
@@ -296,7 +379,7 @@ $('scene').onpointerdown=e=>{
   if(!canPlay()||Math.hypot(p.vx,p.vz)>.55||p.charging)return;
   // Project the actual character center. Only touches on the idle gel
   // grab it, leaving the rest of the canvas available to orbit the camera.
-  const pt=new T.Vector3(p.x,p.y+.54,p.z);
+  const pt=p.U?new T.Vector3(p.x+p.U[0]*.54,p.y+p.U[1]*.54,p.z+p.U[2]*.54):new T.Vector3(p.x,p.y+.54,p.z);
   const radius=innerHeight*camera.projectionMatrix.elements[5]*.39*Math.cbrt(p.mass)/pt.distanceTo(camera.position);
   pt.project(camera);
   const x=(e.clientX-(pt.x+1)*innerWidth*.5)/radius;
@@ -316,9 +399,10 @@ $('scene').onpointermove=e=>{
   }
   if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<7)return;
   drag.moved=true;world.unlock();
-  yaw-=(e.clientX-drag.x)*.006;incline=clamp(incline+(e.clientY-drag.y)*.004,.08,1.19);
+  if(rig){rig.drag(e.clientX-drag.x,e.clientY-drag.y);yaw=rig.yaw;}
+  else{yaw-=(e.clientX-drag.x)*.006;incline=clamp(incline+(e.clientY-drag.y)*.004,.08,1.19);}
   drag.x=e.clientX;drag.y=e.clientY;
-  if(!stick.x&&!stick.z){world.p.fx=-Math.sin(yaw);world.p.fz=-Math.cos(yaw);}
+  if(!rig&&!stick.x&&!stick.z){world.p.fx=-Math.sin(yaw);world.p.fz=-Math.cos(yaw);}
 };
 $('scene').onpointerup=e=>{
   if(e.pointerId!==drag.id||!canPlay()||drag.tug||drag.moved)return;
@@ -328,7 +412,11 @@ $('scene').onpointerup=e=>{
     const d=Math.hypot(e.clientX-pt.x,e.clientY-pt.y);
     if(d<Math.max(24,pt.radius)&&d<best){target=o;best=d;}
   }
-  if(target)lock(target);
+  if(target){lock(target);return;}
+  if(world.near){
+    const o=world.near,u=o.up,pt=new T.Vector3(o.x+u[0],o.y+u[1],o.z+u[2]).project(camera);
+    if(Math.hypot(e.clientX-(pt.x+1)*innerWidth/2,e.clientY-(1-pt.y)*innerHeight/2)<90)world.talk();
+  }
 };
 $('scene').onlostpointercapture=()=>{
   if(drag.tug){actor.gel.release();audio.play('splash');}
@@ -375,8 +463,10 @@ function render(delta){
   const p=world.p;
   if(finale){
     finale.camera(camera);art.skyMesh.position.copy(camera.position);
-  }else cameraFrame(p,delta);
-  actor.update(world,t,delta,yaw,camera);finale?.pose(actor);art.update(t);
+  }else if(rig){if(!rig.tour(delta)){if(!$('titleCard').hidden)endTour();rig.frame(delta);shakeCamera(camera,t);}}
+  else cameraFrame(p,delta);
+  actor.update(world,t,delta,yaw,camera);finale?.pose(actor);
+  if(rig){camera.updateMatrixWorld();art.update(t,delta,camera,renderer.shadowMap);talk.tick(delta);}else art.update(t);
   renderer.render(scene,camera);
   if(finale)return;
   focusHUD();drawCues(camera,world,t);
@@ -391,7 +481,11 @@ function render(delta){
   const meter=$('mass').firstElementChild;
   meter.style.width=(100*(p.charging?p.charge:p.mass))+'%';meter.style.background=p.charging?'#ffe943':'#52faff';
   $('hud').classList.toggle('playing',world.running||!!world.locked);
-  const lesson=course===0&&!p.charging&&!world.locked&&world.running&&world.time<2.1?'島の端でジャンプ！ しずく３つで金のリングへ':'';
+  $('speak').hidden=!(rig&&world.near&&!world.dialog&&!world.hurt);
+  if(rig&&world.near)change('speakLabel',world.near.type==='npc'?'はなす':'よむ');
+  const quest=rig?questLine(world):'';$('quest').hidden=!quest;if(quest)change('quest',quest);
+  if(rig)$('hud').classList.toggle('chatting',!!world.dialog||!!world.reveal);
+  const lesson=!rig&&course===0&&!p.charging&&!world.locked&&world.running&&world.time<2.1?'島の端でジャンプ！ しずく３つで金のリングへ':'';
   const hint=world.hurt?'':until>t?notice:low&&!p.pool?'＋の池か青いかけらで回復':world.sign||lesson;
   $('hint').hidden=!hint;if(hint)change('hint',hint);
 }
@@ -399,18 +493,20 @@ function frame(now){
   const delta=clamp((now-last)/1000,0,.1);last=now;
   if(world&&!page&&!busy){
     t+=delta;carry+=delta;
+    if(rig?.intro)carry=0;
     const held=(...k)=>Number(k.some(a=>keys.has(a)));
     while(carry>=dt){
       const turn=held('KeyQ')-held('KeyE');
-      if(turn){world.unlock();yaw+=turn*dt*2.6;}
-      if(world.locked){
+      if(turn){world.unlock();if(rig)rig.turn(turn*dt*2.6);else yaw+=turn*dt*2.6;}
+      if(rig){if(!world.dialog)rig.steer(dt);yaw=rig.yaw;}
+      else if(world.locked){
         const p=world.p,o=world.locked;
         const diff=Math.atan2(p.x-o.x,p.z-o.z)-yaw;
         yaw+=Math.atan2(Math.sin(diff),Math.cos(diff))*(1-Math.exp(-dt*11));
       }
       const x=stick.x+held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),z=stick.z+held('KeyS','ArrowDown')-held('KeyW','ArrowUp');
       const c=Math.cos(yaw),s=Math.sin(yaw);
-      if(turn&&!x&&!z){world.p.fx=-s;world.p.fz=-c;}
+      if(turn&&!rig&&!x&&!z){world.p.fx=-s;world.p.fz=-c;}
       if(course===-3)world.step(dt,0,demoReady?0:-1);
       else world.step(dt,x*c+z*s,z*c-x*s);
       actor.gel.step(dt,world.finish?.hero||world.p);carry-=dt;
@@ -427,9 +523,10 @@ try{
   if(context){
     renderer=new T.WebGLRenderer({canvas,context,antialias:true,alpha:false});
   }else{
-    const {SoftwareRenderer}=await import('./software.js?v=4');
+    const {SoftwareRenderer}=await import('./software.js?v=5');
     renderer=new SoftwareRenderer(canvas);
   }
+  talk=new Talk($('talk'),()=>world,audio);
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
   viewport();window.addEventListener('resize',()=>{
     viewport();if(finale&&page)render(0);
@@ -447,3 +544,21 @@ try{
   console.error(e);
 }
 requestAnimationFrame(frame);
+// Test hook for automated screenshots. Only present with ?debug=1.
+if(new URLSearchParams(location.search).has('debug'))window.puni={
+  get ready(){return !!world&&!busy;},get world(){return world;},get rig(){return rig;},get renderer(){return renderer;},menu,resume,
+  look(s){
+    page='debug';$('modal').hidden=true;$('loading').hidden=true;
+    const stats=()=>({calls:renderer.info.render.calls,tris:renderer.info.render.triangles});
+    if(s.startsWith('eye:')){
+      const [,e,l]=s.split(':').map(a=>a.split(',').map(Number));$('titleCard').hidden=true;$('hud').hidden=true;
+      camera.up.set(0,1,0);camera.near=.2;camera.far=1100;camera.fov=56;camera.updateProjectionMatrix();camera.position.set(...e);camera.lookAt(...l);camera.updateMatrixWorld();
+      const q=world.p,o=[q.x,q.y,q.z];[q.x,q.y,q.z]=l;t+=.1;for(let i=0;i<7;i++)art.update(t,.02,camera,renderer.shadowMap);renderer.render(scene,camera);[q.x,q.y,q.z]=o;return stats();
+    }
+    endTour();const [x,y,z,a,b]=s.split(',').map(Number),r=world;
+    r.spawn({p:[x,y,z],up:r.fieldAt(x,y,z)||[0,1,0],yaw:a||0},0);r.safe=r.save;rig.set=false;rig.yaw=a||0;rig.pitch=b??.36;rig.boom=9;
+    for(let i=0;i<700&&(i<30||!r.p.surface);i++)r.step(dt);
+    for(let i=0;i<14;i++){t+=.03;render(.05);}
+    return {...stats(),at:[r.p.x,r.p.y,r.p.z].map(n=>+n.toFixed(1)),ground:!!r.p.surface,near:r.near?.name||r.near?.id};
+  }
+};

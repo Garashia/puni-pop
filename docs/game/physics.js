@@ -1,5 +1,5 @@
-import {beginFinish,advanceFinish} from './finish.js?v=4';
-import {validate,sizes,solids} from './schema.js?v=3';
+import {beginFinish,advanceFinish} from './finish.js?v=5';
+import {validate,sizes,solids} from './schema.js?v=5';
 export const clamp=(a,l,h)=>Math.max(l,Math.min(a,h));
 export const MIN_SHOT=.40;
 const TAU=Math.PI*2, R=.41, H=1.05;

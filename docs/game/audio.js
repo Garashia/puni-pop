@@ -30,7 +30,7 @@ const scores = {
 const hz = midi => 440 * 2 ** ((midi - 69) / 12);
 const victoryStart = { win: 0, through: .38, flourish: .84, victoryLand: 1.36, pose: 1.70 };
 const gaps = { win: 2.7, through: .38, flourish: .42, victoryLand: .3, pose: .95,
-  open: .32, boost: .28, spring: .2, coin: .07, splash: .09,
+  open: .32, boost: .28, blip: .04, grind: .05, spring: .2, coin: .07, splash: .09,
   burst: .09, land: .12, charge: .12, gem: .16, save: .36, warp: .4,
   hurtEnemy: .65, hurtSpikes: .65, hurtSpinner: .65, hurtFall: .65,
   stomp: .11, hit: .075, empty: .26, deny: .24, low: .85 };
@@ -362,6 +362,29 @@ export class Sound {
         tone(326, 652, .19, .108, .018);
         break;
       case 'click': tone(645, 1090, .085, .087); break;
+      case 'blip': tone(620 + Math.random() * 190, 560, .05, .045, 0, 'triangle'); break;
+      case 'page': tone(760, 980, .06, .06); break;
+      case 'talk': bells([76, 81], .05, .16, .06); break;
+      case 'notice': tone(520, 1180, .12, .1, 0, 'triangle'); break;
+      case 'ping': bells([79, 86], .06, .3, .1); break;
+      case 'piece': bells([74, 79, 83], .05, .3, .1); break;
+      case 'reveal': bells([67, 72, 76, 79, 84, 88], .11, .7, .11); break;
+      case 'rail': tone(900, 1900, .12, .08, 0, 'triangle'); air(5200, 3900, .2, .07); break;
+      case 'grind': air(5900 + Math.random() * 900, 4700, .11, .028); break;
+      case 'windup': tone(210, 980, .55, .12, 0, 'triangle', .3); break;
+      case 'launch': air(500, 5200, .55, .2); tone(300, 1500, .5, .15, 0, 'triangle'); bells([84, 88, 91], .06, .5, .07, .08); break;
+      case 'arrive': tone(480, 160, .2, .12); bells([79, 84], .06, .3, .07); break;
+      case 'lift': tone(300, 520, .3, .08); break;
+      case 'dive': air(900, 330, .3, .15); tone(520, 180, .22, .1); break;
+      case 'ouch': tone(613, 180, .26, .14, 0, 'triangle'); tone(300, 110, .2, .1, .08); break;
+      case 'slam': tone(120, 42, .34, .3, 0, 'triangle'); air(700, 160, .3, .2); break;
+      case 'clank': tone(1500, 1320, .1, .09, 0, 'triangle'); break;
+      case 'dizzy': for (let i = 0; i < 4; i++) tone(900 + i * 60, 620, .13, .06, i * .12); break;
+      case 'kingwake': tone(160, 95, .5, .17, 0, 'triangle'); tone(240, 120, .5, .1, .1); break;
+      case 'kingdown': tone(420, 60, .8, .2, 0, 'triangle'); air(1800, 200, .7, .2); bells([72, 76, 79, 84, 88], .1, .6, .1, .35); break;
+      case 'count': tone(660, 660, .16, .13, 0, 'triangle'); break;
+      case 'ready': bells([67, 67], .16, .2, .09); break;
+      case 'winrace': bells([72, 76, 79, 84], .08, .5, .11); break;
     }
   }
 }

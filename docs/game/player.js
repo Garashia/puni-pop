@@ -1,10 +1,12 @@
 import * as T from './three.module.min.js';
-import {group,ball,mesh,shadow,rand,ring,star} from './art.js?v=4';
-import {clamp,top} from './physics.js?v=4';
-import {ease} from './finish.js?v=4';
-import {Jelly} from './jelly.js?v=3';
+import {group,ball,mesh,shadow,rand,ring,star} from './art.js?v=5';
+import {clamp,top} from './physics.js?v=5';
+import {ease} from './finish.js?v=5';
+import {Jelly} from './jelly.js?v=5';
 const tau=Math.PI*2;
 const axis=new T.Vector3(0,0,1),velocity=new T.Vector3();
+const flatten=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2),spin=new T.Quaternion(),yAxis=new T.Vector3(0,1,0),xAxis=new T.Vector3(1,0,0);
+const basisM=new T.Matrix4(),ax=new T.Vector3(),ay=new T.Vector3(),az=new T.Vector3();
 const flat=color=>new T.MeshBasicMaterial({color});
 const black=flat('#122451'),white=flat('#ffffff'),pink=flat('#ff7192');
 function bodyGeometry(){
@@ -49,6 +51,8 @@ function face(body){
 export class PlayerArt{
   constructor(scene){
     this.scene=scene;
+    // Orientation of the ground under the player. Identity on flat maps.
+    this.frame=new T.Quaternion();this.up=new T.Vector3(0,1,0);
     const root=this.root=group(scene),body=this.body=group(root);
     this.skin=mesh(body,bodyGeometry(),new T.MeshStandardMaterial({vertexColors:true,roughness:.21,emissive:'#002f56',emissiveIntensity:.29}));
     const blue=this.blue=new T.MeshStandardMaterial({color:'#12dbff',roughness:.16});
@@ -101,8 +105,9 @@ export class PlayerArt{
   burst(o,color,count,force=1){
     for(let i=0;i<count;i++){
       const t=rand()*tau,v=(1.4+rand()*2.5)*force;
-      const b=ball(this.scene,color,o.x,o.y+.24,o.z,.12);b.castShadow=false;
-      this.effects.push({b,vx:Math.sin(t)*v,vz:Math.cos(t)*v,vy:rand()*5*force+.7,life:.3+rand()*.29,size:.034+rand()*.139});
+      const u=this.up,b=ball(this.scene,color,o.x+u.x*.24,o.y+u.y*.24,o.z+u.z*.24,.12);b.castShadow=false;
+      velocity.set(Math.sin(t)*v,rand()*5*force+.7,Math.cos(t)*v).applyQuaternion(this.frame);
+      this.effects.push({b,vx:velocity.x,vy:velocity.y,vz:velocity.z,gx:u.x*12,gy:u.y*12,gz:u.z*12,life:.3+rand()*.29,size:.034+rand()*.139});
     }
   }
   // Reuse a small set of expanding rings, including for repeated bounces.
@@ -116,7 +121,7 @@ export class PlayerArt{
         a={b};this.waves.push(a);
       }
     }
-    a.b.position.set(o.x,o.y+y,o.z);a.b.material.color.set(color);
+    a.b.position.set(o.x,o.y,o.z).addScaledVector(this.up,y);a.b.material.color.set(color);
     a.life=.34;a.radius=radius;a.upright=upright;
   }
   reset(softness){this.gel=new Jelly(softness);this.facing=0;this.idle=1;}
@@ -159,6 +164,10 @@ export class PlayerArt{
   }
   update(world,t,dt,yaw,camera){
     const p=world.finish?.hero||world.p,speed=Math.hypot(p.vx,p.vz);
+    if(p.U){
+      this.frame.setFromRotationMatrix(basisM.makeBasis(ax.set(...p.X),ay.set(...p.U),az.set(...p.Z)));this.up.set(...p.U);
+    }else{this.frame.identity();this.up.set(0,1,0);}
+    const U=this.up,ride=p.ride?.kind;
     const moving=!!world.locked||speed>.44||p.charging||!p.surface;
     this.idle=!world.running?1:moving?0:Math.min(1,this.idle+dt);
     const angle=!moving&&this.idle>.78?yaw:Math.atan2(p.fx,p.fz);
@@ -175,11 +184,18 @@ export class PlayerArt{
     for(const a of this.eyes)a.visible=!hurt;
     for(const a of this.smile)a.visible=!hurt;
     for(const a of this.ouch)a.visible=!!hurt;
-    this.root.position.set(p.x,p.y,p.z);this.root.rotation.y=this.facing;
+    this.root.position.set(p.x,p.y,p.z).addScaledVector(U,p.lift||0);
+    this.root.quaternion.copy(this.frame).multiply(spin.setFromAxisAngle(yAxis,this.facing));
     this.body.scale.setScalar(size);
     this.body.visible=fade>.001;
     this.body.rotation.x=hurt?-.255:0;
     this.body.rotation.z=hurt?.22*Math.sin(age*21):0;
+    this.body.position.set(0,0,0);
+    if(ride==='launch'&&p.ride.t>0){
+      // Tumble around the middle of the body during a flight.
+      const a=p.ride.t*11,h=.55*size;this.body.rotation.x=a;this.body.position.set(0,h-h*Math.cos(a),-h*Math.sin(a));
+    }else if(ride==='rail'){this.body.rotation.z=.12*Math.sin(t*7);this.body.rotation.x=.16;}
+    else if(ride==='loop')this.body.rotation.x=.22;
     this.stars.visible=!!hurt&&age<.57;
     if(hurt){
       this.stars.position.y=size*1.45+.15;
@@ -199,7 +215,7 @@ export class PlayerArt{
       a.b.material.opacity=a.life/.34;
       a.b.scale.setScalar(a.radius*(1-.88*(a.life/.34)**2));
       if(a.upright)a.b.quaternion.copy(camera.quaternion);
-      else a.b.rotation.set(Math.PI/2,0,0);
+      else a.b.quaternion.copy(this.frame).multiply(flatten);
     }
     this.deform(p,t,walk,hop);
     this.charged.visible=p.charging;
@@ -208,7 +224,9 @@ export class PlayerArt{
     this.charged.position.set((front.x*c-front.z*s)*size,front.y*size,(front.x*s+front.z*c)*size+.13);
     this.charged.scale.setScalar(.2+.28*p.charge+.023*Math.sin(t*28));
     let floor=-Infinity;
-    for(const o of world.blocks)if(o.alive&&Math.abs(p.x-o.x)<o.w/2+.23&&Math.abs(p.z-o.z)<o.d/2+.23){
+    const under=world.realm&&!world.finish?world.footing(p):null;
+    if(world.realm)floor=under?p.y-(under.d-.6):world.finish?world.finish.base:-Infinity;
+    else for(const o of world.blocks)if(o.alive&&Math.abs(p.x-o.x)<o.w/2+.23&&Math.abs(p.z-o.z)<o.d/2+.23){
       const y=top(o,p);if(y<=p.y+.16)floor=Math.max(floor,y);
     }
     const onFloor=Number.isFinite(floor);
@@ -217,20 +235,25 @@ export class PlayerArt{
       this.shadow.position.set(p.x,floor+.046,p.z);
       const spread=size*this.gel.rings[2].rad*clamp(1-(p.y-floor)*.088,.46,1);
       this.shadow.scale.set(1.82*spread,1.47*spread,1);
+      if(under){
+        this.shadow.position.set(under.x,under.y,under.z).addScaledVector(U,.05);
+        this.shadow.quaternion.setFromUnitVectors(axis,velocity.set(under.nx,under.ny,under.nz));
+      }
     }
-    this.cursor.visible=!world.won&&!!p.surface&&(moving||world.running);
-    this.cursor.position.set(p.x+p.fx*1.24,p.y+.095,p.z+p.fz*1.24);this.cursor.rotation.y=Math.atan2(-p.fx,-p.fz);
+    this.cursor.visible=!world.won&&!!p.surface&&!ride&&!world.dialog&&(moving||world.running);
+    this.cursor.position.set(p.fx*1.24,.095-1.24*(p.nx||0)*p.fx-1.24*(p.nz||0)*p.fz,p.fz*1.24).applyQuaternion(this.frame).add(ax.set(p.x,p.y,p.z));
+    this.cursor.quaternion.copy(this.frame).multiply(spin.setFromAxisAngle(yAxis,Math.atan2(-p.fx,-p.fz)));
     const target=p.charging?world.aim():null;
     this.reticle.visible=!world.locked&&!!target;
     if(target){
-      this.reticle.position.set(target.o.x,p.y+.62+target.dy,target.o.z);
+      if(target.pt)this.reticle.position.set(...target.pt);else this.reticle.position.set(target.o.x,p.y+.62+target.dy,target.o.z);
       this.reticle.quaternion.copy(camera.quaternion);this.reticle.scale.setScalar(1+.067*Math.cos(t*10));
     }
     const plan=p.charging?world.shotPlan(target):null;
     this.dots.forEach((d,i)=>{
       d.visible=!!plan;if(!plan)return;
       const u=(i+1)*plan.duration/(this.dots.length+1);
-      d.position.set(plan.x+plan.vx*u,plan.y+plan.vy*u-3*u*(u-1/120),plan.z+plan.vz*u);
+      d.position.set(plan.x+plan.vx*u,plan.y+plan.vy*u,plan.z+plan.vz*u).addScaledVector(U,-3*u*(u-1/120));
     });
     while(this.scraps.length<world.fragments.length){
       const root=group(this.scene),drop=group(root);
@@ -247,10 +270,10 @@ export class PlayerArt{
     this.scraps.forEach(({root,halo,drop},i)=>{
       const f=world.fragments[i];root.visible=!!f;if(!f)return;
       const pulse=Math.sin(f.age*6),r=1+(f.amount-.2)*1.25;
-      root.position.set(f.x,top(f.b,f)+.04,f.z);
+      if(f.b)root.position.set(f.x,top(f.b,f)+.04,f.z);else{root.position.set(f.x,f.y,f.z).addScaledVector(U,.04);root.quaternion.copy(this.frame);}
       root.scale.setScalar(r*Math.min(1,(35-f.age)*1.6));
       halo.scale.setScalar(1+.13*pulse);
-      drop.position.y=f.y-root.position.y+.20+.075*pulse;
+      drop.position.y=(f.b?f.y-root.position.y:f.lift)+.20+.075*pulse;
       drop.rotation.y=yaw;
       drop.scale.set(1-.055*pulse,1+.12*pulse,1-.055*pulse);
     });
@@ -269,7 +292,7 @@ export class PlayerArt{
       }
     });
     for(const f of this.effects){
-      f.life-=dt;f.vy-=dt*12;f.b.position.x+=f.vx*dt;f.b.position.y+=f.vy*dt;f.b.position.z+=f.vz*dt;
+      f.life-=dt;f.vx-=dt*f.gx;f.vy-=dt*f.gy;f.vz-=dt*f.gz;f.b.position.x+=f.vx*dt;f.b.position.y+=f.vy*dt;f.b.position.z+=f.vz*dt;
       f.b.scale.setScalar(f.size*Math.min(1,Math.max(0,f.life*4)));
       if(f.life<=0)f.b.removeFromParent();
     }

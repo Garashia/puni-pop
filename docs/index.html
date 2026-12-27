@@ -8,7 +8,7 @@
 <title>PUNI POP! ｜ ぷにポップ</title>
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="preload" href="./game/bubble.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./style.css?v=4">
+<link rel="stylesheet" href="./style.css?v=5">
 </head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -85,6 +85,8 @@
     </svg>
   </div>
   <div id="hint" role="status" hidden></div>
+  <div id="quest" class="pill" role="status" hidden></div>
+  <button id="speak" hidden><svg viewBox="0 0 32 32"><path d="M6 5h20q4 0 4 4v9q0 4-4 4H16l-7 6v-6H6q-4 0-4-4V9q0-4 4-4Z" fill="white" stroke="#1b4f86" stroke-width="2.6" stroke-linejoin="round"/><g fill="#1b4f86"><circle cx="10" cy="14" r="2.1"/><circle cx="16" cy="14" r="2.1"/><circle cx="22" cy="14" r="2.1"/></g></svg><span id="speakLabel">はなす</span><kbd>F</kbd></button>
   <div id="joystick" aria-label="移動スティック">
     <div id="base"><i></i><i></i><i></i><i></i><div id="knob"></div></div>
   </div>
@@ -118,6 +120,8 @@
   <div id="keys" class="pill"><span><kbd>WASD</kbd> 移動</span><span><kbd>Space</kbd> ジャンプ</span><span><kbd>J</kbd> ため撃ち</span><span><kbd>L</kbd> 注目</span><span><kbd>K</kbd> 切替</span></div>
   <div id="tips" class="pill">左で移動　的にタッチで注目</div>
 </div>
+<div id="talk" hidden role="dialog" aria-live="polite"><b></b><p></p><div class="choices"></div><i></i></div>
+<div id="titleCard" hidden><small id="titleEn"></small><strong id="titleName"></strong><span>タップで スタート</span></div>
 <div id="modal" hidden>
   <section role="dialog" aria-modal="true" aria-labelledby="heading">
     <button class="round" id="close" aria-label="閉じる">×</button>
@@ -126,15 +130,17 @@
     <p id="caption"></p>
     <div id="options"></div>
     <div id="help" hidden>
-      <p><strong>金のしずく</strong>を必要な数だけ集めて、金色のリングをくぐろう。全部集めてもOK！</p>
+      <p><strong>金のしずく</strong>を必要な数だけ集めて、金色のリングをくぐろう。どこにあるかは、ポーズ中の「しずくリスト」で確かめられるよ。</p>
       <dl>
         <dt>移動</dt><dd>左スティック ／ WASD・矢印</dd>
         <dt>視点</dt><dd>画面をドラッグ ／ Q・E で回転、C で正面に戻す</dd>
         <dt>ジャンプ</dt><dd>赤ボタン ／ スペース。走って着地に合わせてもう一度跳ぶと３段まで高くなる。壁でも跳べるよ。</dd>
+        <dt>話す・読む</dt><dd>住人や看板に近づくと出る「はなす」「よむ」 ／ F。困っている住人を助けると、しずくがもらえることも。</dd>
+        <dt>走る</dt><dd>まっすぐ走り続けると加速。レールには飛び乗るだけですべれる。ジャンプでとなりのレールへ移れるよ。</dd>
         <dt>注目</dt><dd>黄色ボタン ／ L で正面の的・敵・木箱を追いかける。相手を直接タップしてもOK！ 「切替」／ K で次の相手へ。「解除」か視点のドラッグで自由に戻るよ。</dd>
         <dt>発射</dt><dd>青ボタン ／ J。長押しでためて離すと発射。８割以上ためると、床や壁で１回跳ね返る。注目していないときは、青ボタンをドラッグして上下左右に狙えるよ。空中では一度だけ反動で浮けるよ。</dd>
-        <dt>回復</dt><dd>撃つと体が小さくなるよ。青いかけらを拾うか、＋印の溜めスライム池に浸かろう。星コインに触れても回復。40%未満なら、待つと40%まで戻るよ。</dd>
-        <dt>被弾</dt><dd>敵・トゲ・回転バーに当たると、弾かれてから復帰。水色のバリアが出ている間は無敵だよ。敵の上に落ちると、踏みつけてジャンプ！</dd>
+        <dt>回復</dt><dd>撃つと体が小さくなるよ。青いかけらを拾うか、＋印の溜めスライム池に浸かろう。星コインや水の中でも回復。しばらく待つと少しずつ元に戻るよ。</dd>
+        <dt>被弾</dt><dd>敵やトゲに当たると、体が減って弾かれる。体がなくなると旗のところへ。落ちても、すぐ近くの足場にもどれるよ。敵の上に落ちると、踏みつけてジャンプ！</dd>
         <dt>弾力</dt><dd>立ち止まって体をつまみ、引っぱって離してみよう。ポーズ中の「弾力」で揺れ方を３段階から選べるよ。</dd>
         <dt>ポーズ</dt><dd>右上の Ⅱ ／ Esc。青い旗に触れると復帰地点が変わる。R で旗に戻る。</dd>
       </dl>
@@ -145,6 +151,6 @@
 <div id="loading">PUNI POP!</div>
 <input id="import" type="file" accept=".gamemap,.txt,.json" hidden>
 </main>
-<script type="module" src="./game/app.js?v=4"></script>
+<script type="module" src="./game/app.js?v=5"></script>
 </body>
 </html>

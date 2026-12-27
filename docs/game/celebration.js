@@ -1,6 +1,6 @@
 import * as T from './three.module.min.js';
-import {group,mesh,ball,ring,star} from './art.js?v=4';
-import {ease,LAND,POSE} from './finish.js?v=4';
+import {group,mesh,ball,ring,star} from './art.js?v=5';
+import {ease,LAND,POSE} from './finish.js?v=5';
 
 const tau=2*Math.PI,mix=(a,b,t)=>a+(b-a)*t;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
