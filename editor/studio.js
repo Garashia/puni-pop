@@ -20,12 +20,12 @@ document.querySelectorAll('[data-i]').forEach(n=>n.innerHTML='<svg aria-hidden="
 const groups=[
   ['地形','block ramp move ice crumble crate'],
   ['冒険','gem coin goal checkpoint sign enemy'],
-  ['仕掛け','spring boost plate switch gate portal wind hazard spinner'],
+  ['仕掛け','spring boost plate switch gate portal wind hazard spinner pool'],
   ['かざり','tree flower rock mushroom flag windmill fence path']
 ];
 const types=groups.flatMap(([,s])=>s.split(' '));
-const labels=Object.fromEntries(types.map((k,i)=>[k,'草の島 坂道 移動床 氷の床 崩れる床 木箱 金のしずく 星コイン ゴール 中間地点 看板 敵 バネ 加速板 感圧板 射撃の的 ゲート ワープ 上昇気流 トゲ 回転棒 木 花 岩 キノコ 旗 風車 柵 小道'.split(' ')[i]]));
-const colors='72c950 66c765 9f7bff 70dffa ff9671 e49654 ffbc16 f6ac09 ffbd24 21c9bd edb15a 393e67 f9456a 23dbd1 ffad31 ff5660 f95f7f 8a60e0 3fbce7 ff4635 f54555 18ae75 ff8bcf 9289a1 ff5878 f25671 ed7643 bf8542 e9b460'.split(' ');
+const labels=Object.fromEntries(types.map((k,i)=>[k,'草の島 坂道 移動床 氷の床 崩れる床 木箱 金のしずく 星コイン ゴール 中間地点 看板 敵 バネ 加速板 感圧板 射撃の的 ゲート ワープ 上昇気流 トゲ 回転棒 溜めスライム池 木 花 岩 キノコ 旗 風車 柵 小道'.split(' ')[i]]));
+const colors='72c950 66c765 9f7bff 70dffa ff9671 e49654 ffbc16 f6ac09 ffbd24 21c9bd edb15a 393e67 f9456a 23dbd1 ffad31 ff5660 f95f7f 8a60e0 3fbce7 ff4635 f54555 00caff 18ae75 ff8bcf 9289a1 ff5878 f25671 ed7643 bf8542 e9b460'.split(' ');
 const tint=t=>'#'+(colors[types.indexOf(t)]||'16dccb');
 const label=t=>Object.hasOwn(labels,t)?labels[t]:t;
 function art(k){
@@ -49,6 +49,7 @@ function art(k){
     wind:'<path fill="none" stroke="'+c+'" stroke-width="4" d="M8 14L15 7l7 7M15 7v23M27 23l7-7 7 7M34 16v20"/>',
     rock:'<path d="M3 28L10 10L29 3L43 17L39 34H16Z"/><path fill="#ffffff55" d="M3 28L10 10L29 3L19 19Z"/>',
     spinner:'<circle cx="24" cy="19" r="8" fill="#344368"/><path d="M2 15h44v8H2Z"/><circle fill="#ffc832" cx="24" cy="19" r="5"/>',
+    pool:'<ellipse cx="24" cy="23" rx="22" ry="12" fill="#219dcb"/><ellipse cx="24" cy="20" rx="21" ry="11" stroke="#b9faff" stroke-width="2"/><path d="M16 20h16M24 14v12" stroke="white" stroke-width="3.5" stroke-linecap="round"/><circle cx="11" cy="10" r="4"/><circle cx="17" cy="4" r="2.5"/>',
     path:'<ellipse cx="24" cy="20" rx="21" ry="12"/>',
     spring:'<ellipse fill="#314b77" cx="24" cy="25" rx="19" ry="10"/><ellipse cx="24" cy="18" rx="18" ry="10"/><ellipse fill="none" stroke="white" stroke-width="2" cx="24" cy="18" rx="10" ry="5"/>'
   };
@@ -60,11 +61,12 @@ const defaults={
   move:{dx:5,dy:0,dz:0,period:4},enemy:{dx:4,dz:0,period:4},spinner:{w:6,period:4},
   gate:{channel:'A'},plate:{channel:'A'},switch:{channel:'A'},portal:{target:''},
   ramp:{dir:0},spring:{power:16},boost:{dir:0,power:17},wind:{power:18},
+  pool:{w:sizes.pool?.[0]??3,d:sizes.pool?.[2]??2.5,power:60},
   sign:{text:'やっほー！'},fence:{w:3.2,h:1,dir:0},path:{w:2.5,d:2}
 };
 function item(type,x=0,y=0,z=0){
   const size=Object.hasOwn(sizes,type)?sizes[type]:null;
-  return {type,x,y,z,...(size&&!['spinner','path','fence'].includes(type)?{w:size[0],h:size[1],d:size[2]}:{}),...(Object.hasOwn(defaults,type)?defaults[type]:{})};
+  return {type,x,y,z,...(size&&!['spinner','path','fence','pool'].includes(type)?{w:size[0],h:size[1],d:size[2]}:{}),...(Object.hasOwn(defaults,type)?defaults[type]:{})};
 }
 function starter(){
   const objects=[
@@ -190,13 +192,16 @@ const field=(title,id,value,type='number',extra='')=>'<label>'+title+'<input id=
 const row=(...parts)=>'<div class="row">'+parts.join('')+'</div>';
 const choose=(title,id,list,value)=>'<label>'+title+'<select id="'+id+'">'+options(list,value)+'</select></label>';
 const btn=(id,title,cls='')=>'<button id="'+id+'" class="wide '+cls+'">'+title+'</button>';
-const stamp={mode:'stairs',kind:'block',count:5,rows:3,step:3,width:3,rise:.7,radius:6,angle:0,turn:45,w:3,h:1,d:3};
+const stamp={mode:'stairs',kind:'block',count:5,rows:3,step:3,width:3,rise:.7,radius:6,angle:0,turn:45,w:3,h:1,d:3,
+  poolW:defaults.pool.w,poolD:defaults.pool.d,power:defaults.pool.power};
 function stampForm(){
   const m=stamp.mode,isGrid=m==='grid',isRadial=['ring','helix'].includes(m),solid=solids.has(stamp.kind);
+  const pool=stamp.kind==='pool';
   const num=(title,key)=>field(title,'st-'+key,stamp[key]);
   $('library').innerHTML='<h3>パターン</h3>'+row(choose('配置方法','mode',[['stairs','階段・一直線'],['grid','格子'],['ring','円環'],['helix','らせん']],m))+
     row(choose('パーツ','kind',types.map(t=>[t,label(t)]),stamp.kind))+
     (solid?row(num('幅','w'),num('高さ','h'),num('奥行','d')):'')+
+    (pool?row(num('幅','poolW'),num('奥行','poolD'))+row(num('回復量（最大量の % / 秒）','power')):'')+
     row(num(isGrid?'列数':'個数','count'),isGrid?num('行数','rows'):num('開始角度','angle'))+
     row(isRadial?num('半径','radius'):num('間隔','step'),isGrid?num('行間隔','width'):m!=='ring'?num('段差','rise'):'')+
     (isGrid?row(num('角度','angle')):m==='helix'?row(num('回転角度','turn')):'')+
@@ -206,6 +211,12 @@ function stampForm(){
   $('make').onclick=async()=>{
     const base=item(stamp.kind);
     if(solid){const {w,h,d}=stamp;if([w,h,d].some(n=>n<.05||n>500)){notify('寸法は 0.05～500 の間です。');return;}Object.assign(base,{w,h,d});}
+    if(pool){
+      const {poolW:w,poolD:d,power}=stamp;
+      if([w,d].some(n=>n<.05||n>500)){notify('寸法は 0.05～500 の間です。');return;}
+      if(power<1||power>60){notify('回復量は 1～60 の間です。');return;}
+      Object.assign(base,{w,d,power});
+    }
     try{
       const pattern=await api('generate',{...stamp,item:base});
       begin(pattern,label(stamp.kind)+' × '+pattern.length);
@@ -262,6 +273,7 @@ function transform(mode){
 const axes=['x','y','z'];
 const themes=[['meadow','草原'],['sunset','夕焼け'],['candy','キャンディ'],['night','夜空']];
 const explain={
+  pool:'射撃で減った体を回復する池です。足場の上に置いてください。幅と奥行は楕円の直径です。',
   ramp:'Y は高い方の端です。向きは上り方向です。',move:'点線は移動区間。座標は出発点です。',
   switch:'スライム弾で作動します。ゲートと同じチャンネルを設定します。',plate:'踏むと作動します。ゲートと同じチャンネルを設定します。',
   gate:'同じチャンネルの的か感圧板で開きます。Y は上端です。',portal:'移動先の ID を指定します。往復には相互に設定してください。',
@@ -298,7 +310,7 @@ function inspector(){
       (active?'<hr>':'')+
       ('dx'in props?row(...['dx','dy','dz'].filter(k=>k in props).map(k=>num(k,'移動 '+k[1].toUpperCase()))):'')+
       ('dir'in props?row(choose('向き','f-dir',[[0,'奥 −Z'],[90,'右 +X'],[180,'手前 +Z'],[270,'左 −X']],props.dir)):'')+
-      ('period'in props?row(num('period','周期（秒）')):'')+('power'in props?row(num('power','強さ')):'')+
+      ('period'in props?row(num('period','周期（秒）')):'')+('power'in props?row(num('power',type==='pool'?'回復量（最大量の % / 秒）':'強さ')):'')+
       ('channel'in props?row(field('チャンネル','f-channel',props.channel,'text')):'')+
       ('text'in props?row('<label>表示する文章<textarea rows="3" id="f-text">'+escape(props.text)+'</textarea></label>'):'')+
       ('target'in props?row(choose('行き先','f-target',[['','未設定'],...ids],props.target)):'')+

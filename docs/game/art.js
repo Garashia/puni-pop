@@ -44,7 +44,7 @@ function starGeo(){
   s.closePath();
   return new T.ExtrudeGeometry(s,{depth:.16,bevelEnabled:true,bevelThickness:.06,bevelSize:.035,bevelSegments:2});
 }
-const star=starGeo();
+export const star=starGeo();
 function glowTexture(){
   const can=document.createElement('canvas');can.width=can.height=64;
   const ctx=can.getContext('2d'),grad=ctx.createRadialGradient(32,32,0,32,32,32);
@@ -166,7 +166,7 @@ function tree(g,pal,col){
   }
   dot(g,pal[6],.6,.29,0,.52,.43,.47);dot(g,pal[7],-.42,.25,.22,.4,.35,.41);
 }
-function island(g,o,pal,detail){
+function island(g,o,pal,detail,pools){
   const {w,h,d}=o,cap=Math.min(.48,h*.42),mid=h-cap;
   const grass=o.color||pal[2];
   round(g,pal[5],0,-cap-mid*.5,0,w*.985,mid,d*.985,.33);
@@ -187,6 +187,9 @@ function island(g,o,pal,detail){
     const x=(rand()-.5)*(w-.55),z=(rand()-.5)*(d-.55);
     const c=(i%2===0?'#ffffff':'#2e963e'),mix=new T.Color(grass).lerp(new T.Color(c),i%2?.34:.18);
     dot(g,mix.getHex(),x,.003,z,.05+rand()*.12,.008,.044+rand()*.04);
+    // Keep randomly scattered grass and flowers out of the water.
+    if((i%6===0||i%14===0)&&pools.some(p=>Math.abs(p.y-o.y)<.32&&
+      ((o.x+x-p.x)/(p.w*.5+.18))**2+((o.z+z-p.z)/(p.d*.5+.18))**2<1))continue;
     if(i%6===0){
       for(let j=-1;j<=1;j++)dot(g,pal[3],x+j*.074,.069,z,.043,.092+rand()*.08,.042).rotation.z=-j*.55;
     }
@@ -253,10 +256,80 @@ function batchPickups(scene,root,animate){
     }
   });
 }
-function prop(g,o,pal,animate,detail){
+const pebble=new T.SphereGeometry(1,9,6);
+const poolBed=new T.LatheGeometry([.90,.82,.785,.76,.67,.45,.24,0]
+  .map(r=>new T.Vector2(r,.091)),32);
+const poolSkin=new T.LatheGeometry([[.893,.052],[.86,.104],[.76,.129],[.56,.14],[0,.15]]
+  .map(([r,y])=>new T.Vector2(r,y)),32);
+const rippleGeo=new T.RingGeometry(.945,1,32);
+function pool(g,o,animate,detail){
+  const basin=group(g),s=Math.min(1,Math.min(o.w,o.d)*.55);
+  basin.scale.set(.5*o.w,s,.5*o.d);
+  const tint=new T.Color(o.color||'#00caff'),foam=tint.clone().lerp(white.color,.47);
+  // Model the depth with a colored bed and a convex clear coat. Both renderers
+  // see the same glints even without a reflection map or custom shader.
+  const rim=group(basin);
+  tube(rim,'#798ba8',0,.044,0,.94,.087);
+  const bed=poolBed.clone(),tones=[
+    tint,foam,white.color,tint,tint.clone().multiplyScalar(.12),tint,
+    tint.clone().lerp(foam,.46),foam
+  ];
+  const rgb=[];
+  for(let i=0;i<bed.attributes.position.count;i++)tones[i%tones.length].toArray(rgb,i*3);
+  bed.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+  mesh(rim,bed,new T.MeshBasicMaterial({vertexColors:true}));
+  const n=detail?16:11,colors=['#ffefcf','#eee2ce','#ebd6be','#fff3db'];
+  for(let i=0;i<n;i++){
+    const a=TAU*i/n;
+    const stone=mesh(rim,pebble,colors[i%4],.902*Math.sin(a),.066,.902*Math.cos(a),
+      3.43/n,.122+.026*Math.cos(i*1.9),.111);
+    stone.rotation.y=a;
+  }
+  for(const [x,z,r] of [[-.52,.37,.16],[-.3,.48,.047],[.37,-.45,.12]]){
+    mesh(rim,pebble,white,x,.149,z,r,.012,r*.32).rotation.y=x;
+  }
+  batch(rim);
+  const skin=mesh(basin,poolSkin,new T.MeshStandardMaterial({
+    color:tint,emissive:tint,emissiveIntensity:.25,roughness:.16,
+    transparent:true,opacity:.46,depthWrite:false
+  }));
+  skin.renderOrder=-1;
+  const ripple=mesh(basin,rippleGeo,new T.MeshBasicMaterial({
+    color:foam,transparent:true,opacity:.72,depthWrite:false
+  }),0,.163,0);
+  ripple.rotation.x=-PI*.5;
+  // Keep the recovery marker and floating bubbles circular on long pools.
+  const badge=group(g,-o.w*.225,0,-o.d*.31);
+  badge.scale.setScalar(s);
+  tube(badge,white,0,0,0,.351,.102).rotation.x=PI*.5;
+  tube(badge,shine('#00b47e'),0,0,0,.301,.128).rotation.x=PI*.5;
+  box(badge,white,0,0,0,.404,.126,.156);
+  box(badge,white,0,0,0,.126,.404,.153);
+  batch(badge);
+  const bubbles=[],glass=new T.MeshBasicMaterial({color:foam,transparent:true,opacity:.75,depthWrite:false});
+  for(let i=0;i<(detail?5:2);i++){
+    const b=group(g);
+    mesh(b,pebble,glass);
+    mesh(b,low,white,-.33,.49,.74,.31,.26,.22);
+    bubbles.push(b);
+  }
+  animate.push(t=>{
+    const u=t+.41*o.x-.32*o.z,phase=u*.72-Math.floor(u*.72);
+    skin.scale.y=1+.053*Math.sin(u*3.8);
+    ripple.scale.setScalar(.17+phase*.62);ripple.material.opacity=.83*(1-phase);
+    badge.position.y=s*(.92+.074*Math.sin(u*2.75));
+    badge.rotation.y=.48*Math.sin(u*1.32);
+    for(let i=0;i<bubbles.length;i++){
+      const b=bubbles[i],p=((u*.67+i/bubbles.length)%1+1)%1,a=2.4*i+.24*Math.sin(u+i);
+      b.position.set(o.w*.262*Math.cos(a),s*(.145+.68*p),o.d*.241*Math.sin(a));
+      b.scale.setScalar(s*(.074+.045*(i%2))*Math.sin(PI*p));
+    }
+  });
+}
+function prop(g,o,pal,animate,detail,pools){
   const {type:t,color:c,w,h,d}=o;
   switch(t){
-    case 'block':island(g,o,pal,detail);break;
+    case 'block':island(g,o,pal,detail,pools);break;
     case 'ramp':slope(g,o,pal);break;
     case 'ice':case 'move':case 'crumble':{
       const color=c||({move:'#9f7bff',ice:'#62dcff',crumble:'#ff9961'})[t];
@@ -267,6 +340,7 @@ function prop(g,o,pal,animate,detail){
       if(t==='ice')for(const k of [-1,0,1])box(g,'#aaf4ff',k*w*.15,.014,0,.21,.02,Math.min(w,d)*.5).rotation.y=.56;
       break;}
     case 'tree':tree(g,pal,c);break;
+    case 'pool':pool(g,o,animate,detail);break;
     case 'windmill':windmill(g,c,animate);break;
     case 'path':{
       const rw=(o.origin.w||2.5)*.5,rd=(o.origin.d||2)*.5;
@@ -394,11 +468,11 @@ export function build(world,scene){
   seed=483;const pal=themes[world.map.theme],staticRoot=group(scene),background=group(scene),animate=[];
   const skyMesh=sky(scene,background,pal,world,animate);
   batch(background);background.traverse(m=>{m.castShadow=m.receiveShadow=false;});
-  const pickups=group(scene);
+  const pickups=group(scene),pools=world.objects.filter(o=>o.type==='pool');
   const fixed=['block','tree','fence','rock','flag','path','ramp','ice','hazard','sign','flower','mushroom','spring','boost'];
   for(const o of world.objects){
     const isStatic=fixed.includes(o.type),g=group(isStatic?staticRoot:(o.type==='coin'||o.type==='gem')?pickups:scene,o.x,o.y,o.z);
-    prop(g,o,pal,animate,world.objects.length<300);
+    prop(g,o,pal,animate,world.objects.length<300,pools);
     if(!isStatic){
       animate.push(()=>{g.visible=o.alive;g.position.set(o.x,o.y+(o.crack?.055*Math.sin(o.crack*60):0),o.z);});
       if(!['windmill','flag'].includes(o.type))g.traverse(m=>m.castShadow=false);

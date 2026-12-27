@@ -2,7 +2,7 @@
 export const sizes = {
   block:[6,2,6], ice:[5,1,5], crumble:[3,.7,3], move:[4,.8,4],
   ramp:[4,2,6], crate:[1.5,1.5,1.5], gate:[5,3,.6],
-  hazard:[4,.6,4], wind:[3,6,3], spinner:[6,1,1]
+  pool:[3,.12,2.5], hazard:[4,.6,4], wind:[3,6,3], spinner:[6,1,1]
 };
 export const solids = new Set(['block','ice','crumble','move','ramp','gate','crate']);
 export const kinds = new Set([...Object.keys(sizes),...'enemy spring boost switch plate portal checkpoint gem goal sign tree flower rock flag mushroom coin windmill fence path'.split(' ')]);

@@ -12,7 +12,8 @@ const geo = {
   box:new T.BoxGeometry(), ball:new T.SphereGeometry(1,14,9),
   bush:new T.DodecahedronGeometry(1,0), gem:new T.OctahedronGeometry(),
   tube:new T.CylinderGeometry(.5,.5,1,18), cone:new T.ConeGeometry(.5,1,12),
-  ring:new T.TorusGeometry(1,.13,8,32), base:new T.CircleGeometry(.5,20)
+  ring:new T.TorusGeometry(1,.13,8,32), base:new T.CircleGeometry(.5,20),
+  water:new T.CircleGeometry(.5,48), foam:new T.RingGeometry(.46,.5,48)
 };
 const corners = [[-.5,-1,.5],[.5,-1,.5],[-.5,-1,-.5],[.5,-1,-.5],[-.5,0,-.5],[.5,0,-.5]];
 const faces = [0,1,4,4,1,5,0,2,1,2,3,1,0,4,2,1,3,5,2,4,3,3,4,5];
@@ -24,7 +25,7 @@ const up = V(0,1,0), TAU = Math.PI*2;
 
 function model(o, theme, ghost=false) {
   const group = new T.Group(), [, ,grass, soil, base, leaf] = palette[theme];
-  const dims=Object.hasOwn(sizes,o.type)?sizes[o.type]:o.type==='fence'?[3.2,1,.2]:[2.5,1,2];
+  const dims=Object.hasOwn(sizes,o.type)?sizes[o.type]:o.type==='fence'?[3.2,1,.2]:o.type==='pool'?[3,0,2.5]:[2.5,1,2];
   const color=o.color, w=o.w??dims[0],h=o.h??dims[1],d=o.d??dims[2], dir=-(o.dir||0)*Math.PI/180;
   const part=(shape,c,x,y,z,a,b=a,e=a,opacity=1)=>{
     const alpha=ghost?.51:opacity, key=c+' '+alpha;
@@ -87,6 +88,18 @@ function model(o, theme, ghost=false) {
       }
       group.rotation.y=dir;break;
     case 'path':part('base',color||'#ffdc96',0,.018,0,w,d,1).rotation.x=-Math.PI/2;break;
+    case 'pool': {
+      // Both surfaces have unit diameter, so the outline matches the XZ trigger.
+      const water=color||'#00caff',s=Math.min(w,d);
+      part('water',water,0,.038,0,w,d,1,.87).rotation.x=-Math.PI/2;
+      part('foam','#c4fbff',0,.056,0,w,d,1).rotation.x=-Math.PI/2;
+      box('#ffffff',0,.07,0,s*.36,.02,s*.095);
+      box('#ffffff',0,.07,0,s*.095,.02,s*.36);
+      ball('#dcffff',-.26*w,.07,-.15*d,s*.055);
+      ball(water,-.16*w,.16,-.25*d,s*.042);
+      ball('#dcffff',.31*w,.06,.06*d,s*.033);
+      break;
+    }
     case 'tree':
       shadow(1.6);tube('#914627',0,.95,0,.46,1.9,.46);
       for(const i of [-1,1]) part('bush',color||leaf,i*.55,1.84,0,.85,.94,.86);

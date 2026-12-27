@@ -29,7 +29,9 @@ const scores = {
 };
 const hz = midi => 440 * 2 ** ((midi - 69) / 12);
 const gaps = { win: 2, open: .32, boost: .28, spring: .2, coin: .07, splash: .09,
-  burst: .09, land: .12, charge: .12, gem: .16, save: .36, warp: .4 };
+  burst: .09, land: .12, charge: .12, gem: .16, save: .36, warp: .4,
+  hurtEnemy: .65, hurtSpikes: .65, hurtSpinner: .65, hurtFall: .65,
+  stomp: .11, hit: .075, empty: .26, deny: .24, low: .85 };
 
 export class Sound {
   constructor() {
@@ -192,6 +194,10 @@ export class Sound {
     const now = c.currentTime;
     if (now - (this.last.get(name) ?? -Infinity) < (gaps[name] ?? .055)) return;
     this.last.set(name, now);
+    if (name.startsWith('hurt')) {
+      this._cut('charge');
+      this._cut('low');
+    }
     const tone = (from, to, len, vol, delay = 0, type = 'sine', attack) =>
       this._voice(name, now + delay, type, from, to, len, vol, attack);
     const air = (from, to, len, vol) => tone(from, to, len, vol, 0, 'noise');
@@ -230,7 +236,34 @@ export class Sound {
         air(2140, 290, .22, .176);
         tone(386, 102, .15, .12, 0, 'triangle');
         break;
+      case 'hit':
+        // A quick high ping leaves space for the object breaking or gate opening.
+        tone(1210, 1590, .083, .073, 0, 'triangle');
+        tone(1760, 1640, .117, .052, .028);
+        break;
+      case 'stomp':
+        tone(177, 83, .107, .16);
+        tone(306, 968, .215, .126, .025, 'triangle', .051);
+        tone(988, 1318, .158, .074, .127);
+        break;
+      case 'empty':
+        tone(269, 123, .096, .13, 0, 'triangle');
+        tone(213, 109, .091, .09, .083, 'triangle');
+        break;
+      case 'deny':
+        tone(748, 489, .127, .08, 0, 'triangle');
+        tone(503, 332, .132, .069, .071);
+        break;
+      case 'low':
+        // A softer warning just after the cannon transient.
+        tone(492, 464, .173, .067, .12);
+        tone(370, 349, .214, .062, .24);
+        break;
       case 'gem': bells([76, 83, 88], .072, .58, .118); break;
+      case 'lock': bells([84, 91], .054, .145, .074); break;
+      case 'soak': tone(215, 660, .33, .084); tone(315, 835, .23, .06, .11); break;
+      case 'absorb': tone(320, 890, .21, .10); tone(660, 1310, .125, .069, .08); break;
+      case 'full': bells([72, 79, 84, 88], .06, .39, .076); break;
       case 'coin': bells([81, 86], .044, .23, .078); break;
       case 'save': bells([69, 73, 76, 81], .107, .56, .112); break;
       case 'spring':
@@ -245,6 +278,28 @@ export class Sound {
       case 'warp':
         tone(145, 1288, .38, .11, 0, 'sine', .115);
         tone(1144, 213, .42, .083, .139);
+        break;
+      case 'hurtEnemy':
+        tone(182, 620, .121, .15, 0, 'triangle', .05);
+        tone(613, 137, .324, .133, .078, 'triangle', .024);
+        tone(286, 102, .196, .089, .225);
+        break;
+      case 'hurtSpikes':
+        air(4340, 1410, .114, .126);
+        tone(1648, 1077, .102, .076, 0, 'triangle');
+        tone(1359, 841, .127, .068, .055, 'triangle');
+        tone(512, 175, .239, .108, .092);
+        break;
+      case 'hurtSpinner':
+        for (let i = 0; i < 3; i++) {
+          tone(2730, 418, .162, .137 - i * .023, i * .102, 'noise', .032);
+          tone(406 - i * 73, 157 - i * 27, .141, .103 - i * .014, i * .102, 'triangle');
+        }
+        break;
+      case 'hurtFall':
+        air(1450, 340, .412, .069);
+        tone(896, 123, .61, .123, 0, 'sine', .096);
+        tone(398, 93, .391, .083, .224, 'triangle', .058);
         break;
       case 'fall':
         this._cut('return'); // Respawn and fall can occur in the same physics step.

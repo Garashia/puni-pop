@@ -37,6 +37,15 @@ export class Jelly{
     this.pull.up=limit(up,-1,1);
   }
   release(){this.pull=null;}
+  impact(){
+    // A sharp compression spreads from the lower layers toward the crown.
+    this.release();
+    for(let i=1;i<=N;i++){
+      const f=i/N;
+      this.rings[i].rate-=this.softness*(7-3*f);
+      for(let j=0;j<M;j++)this.velocity[i*M+j]+=2*Math.cos(3*j*turn/M+4*f);
+    }
+  }
   step(dt,p){
     // Keep integration stable if used outside the game's 120 Hz loop.
     if(dt>1/100){
@@ -51,7 +60,7 @@ export class Jelly{
     const dx=limit(vx-this.vx,-11,11),dz=limit(vz-this.vz,-11,11);
     const landing=ground&&!this.contact?limit(-this.vy,0,18):0;
     const launch=!ground&&vy-this.vy>2?Math.min(17,vy-this.vy):0;
-    const loss=Math.max(0,this.mass-mass);
+    const loss=Math.max(0,this.mass-mass),gain=Math.max(0,mass-this.mass);
     const speed=Math.min(14,Math.hypot(vx,vz));
     this.time+=dt;this.travel+=dt*speed;
     const bob=ground?Math.sin(this.travel*2.87)*.045*Math.min(1,speed/6):0;
@@ -68,7 +77,7 @@ export class Jelly{
       a.vz+=dt*(-k*a.z-friction*a.vz+260*(prev.z+next.z-2*a.z));
       // Ground impulse is strongest at the base. Adjacent strains exchange
       // forces, so a compression reaches the crown after the lower layers.
-      a.rate+=s*(launch*(.4+.15*f)-landing*(.99-.52*f)-loss*(4+5*f));
+      a.rate+=s*(launch*(.4+.15*f)-landing*(.99-.52*f)-loss*(4+5*f)+gain*(9-3*f));
       const stretch=ground?0:Math.min(.25,Math.abs(vy)*.023);
       let target=breath+bob+stretch-power*(.22+.16*f);
       if(this.pull){

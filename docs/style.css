@@ -93,3 +93,40 @@ h1{font-size:27px;margin:2px 0 9px;line-height:1.4;overflow-wrap:anywhere}
 @media (max-width:600px) and (max-height:789px){#tips{display:none}}
 @media (max-width:375px){:root{--jump:80px;--joy:94px}#actions{gap:5px}}
 @media (max-height:540px){#modal{place-items:start center}section{max-height:calc(100dvh - 24px);margin:auto}}
+
+/* The top gauge always shows the body remaining, even during a charge. */
+#bodyMeter{margin:6px 0 0 5px;width:fit-content;padding:3px 10px 3px 6px;gap:6px;--gel:#54faff}
+#bodyMeter svg{width:20px;height:20px}
+#bodyMeter span{position:relative;overflow:hidden;width:clamp(67px,8vw,101px);height:10px;background:#052b59ba;border-radius:10px}
+#bodyMeter span::after{content:'';position:absolute;left:40%;width:2px;top:0;bottom:0;background:#fff}
+#bodyMeter i{display:block;height:100%;background:linear-gradient(#ffffff59,transparent 65%),var(--gel);border-radius:10px}
+#bodyPct{font:400 16px Pop,sans-serif;width:40px;text-align:right}
+#bodyMeter.low{--gel:#ff906d;color:#ffed89}
+#bodyMeter.soaking{--gel:#63ff9c;box-shadow:0 0 10px 2px #85ffcb;border-color:#caffdf}
+#fire.empty{filter:saturate(.27)}
+.aimBtn{position:absolute;bottom:calc(.94 * var(--jump));height:max(45px,calc(.45 * var(--jump)));width:calc(.81 * var(--jump));display:flex;align-items:center;justify-content:center;gap:.25em;border:3px solid #fff;border-radius:40px;font-size:clamp(12px,calc(.123 * var(--jump)),16px);color:#193863;background:linear-gradient(#fff690,#ffc832);box-shadow:0 4px #c87919,0 6px 8px #763e1f3d,inset 0 -4px #ffab24,inset 0 4px #fffaad}
+.aimBtn svg{font-size:1.58em}
+#lock{left:0}
+#cycle{right:calc(.09 * var(--jump));bottom:calc(1.44 * var(--jump))}
+#cycle,#lock[aria-pressed=true]{background:linear-gradient(#346199,#143362);color:white;box-shadow:0 4px #102d57,0 6px 8px #19366433}
+#lock[aria-pressed=true] svg{color:#ffe940}
+#focusMark{position:absolute;width:clamp(42px,6vmin,65px);aspect-ratio:1;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 1px #05284b77)}
+#focusMark svg{width:100%;height:100%;animation:aimPulse 1s ease-in-out infinite alternate}
+@keyframes aimPulse{from{transform:scale(1)}to{transform:scale(.92)}}
+@media(max-width:750px),(max-height:520px){
+  #bodyMeter{padding:2px 7px 2px 4px;margin:5px 0 0 2px;gap:4px}
+  #bodyMeter svg{width:16px;height:16px}
+  #bodyMeter span{width:60px;height:8px}
+  #bodyPct{font-size:13px;width:33px}
+}
+@media(max-height:340px){#cycle{right:auto;left:calc(-.87 * var(--jump));bottom:calc(.78 * var(--jump))}}
+
+/* Impact captions stay clear of both thumbs. The centre stays transparent. */
+#damage{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 56%,transparent 42%,#ff435731 65%,#ff314bc9 103%)}
+#callout{position:absolute;white-space:nowrap;text-align:center;pointer-events:none;line-height:1.12;z-index:2;filter:drop-shadow(0 3px 0 #13436b66)}
+#callout b{display:block;font:1000 clamp(23px,4vmin,40px)/1.2 Pop,"Hiragino Maru Gothic ProN","Yu Gothic",sans-serif;color:#ffe54a;letter-spacing:.025em;paint-order:stroke fill;-webkit-text-stroke:.19em #183463;text-shadow:0 .08em #15345e}
+#callout.hurt b{font-size:clamp(29px,7vmin,62px);color:#fff9cc;-webkit-text-stroke:.2em #ec3e63;text-shadow:0 .09em #ac244b;filter:drop-shadow(2px 0 white) drop-shadow(-2px 0 white) drop-shadow(0 -2px white) drop-shadow(0 2px white)}
+#callout.hurt b::before,#callout.hurt b::after{position:absolute;content:'✦';color:#ffe541;font-size:.6em;left:-.84em;top:-.22em}
+#callout.hurt b::after{left:auto;right:-.59em;top:.82em}
+#callout span{display:inline-block;margin-top:.58em;font-size:clamp(12px,2vmin,18px);background:#9e2851;color:white;border:2px solid white;border-radius:100px;padding:.32em 1em}
+#fire.ready{box-shadow:0 0 0 5px #ffec5c,0 0 27px 8px #fff791,inset 0 -5px #1377db}

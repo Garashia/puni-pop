@@ -149,7 +149,7 @@ test('壁にぶつかると止まり、壁を蹴れば逆方向へ飛ぶ', () =>
   assert.ok(world.p.vx < 0 && world.p.vy > 0);
 });
 
-test('ため撃ちは弾が大きく速くなり、体積を多く使う。連射制限後に回復する', () => {
+test('ため撃ちは弾が大きく速くなり、体積を多く使う。池の外では消費分を維持する', () => {
   const tap = arena(), held = arena();
   for (const world of [tap, held]) {
     advance(world, 30);
@@ -164,9 +164,11 @@ test('ため撃ちは弾が大きく速くなり、体積を多く使う。連�
   assert.ok(held.shots[0].r > tap.shots[0].r);
   assert.ok(held.shots[0].vz < tap.shots[0].vz);
   assert.ok(held.p.mass < tap.p.mass && tap.p.mass < 1);
+  const spent=held.p.mass;
   advance(held, 240);
   assert.equal(held.shots.length, 0);
-  assert.equal(held.p.mass, 1);
+  assert.equal(held.p.mass, spent);
+  assert.equal(held.fragments.length, 1);
 });
 
 test('空中の発射反動で浮き直すのは着地まで1回', () => {
@@ -317,6 +319,8 @@ test('危険地帯で失敗しても中間地点と取得済みのしずくが�
   const world = arena(item('gem', { x: 2 }), item('checkpoint', { x: 4 }),
     item('hazard', { x: 8, w: 1 }));
   until(world, () => world.falls === 1, 1);
+  assert.equal(world.hurt.cause, 'hazard');
+  until(world, () => !world.hurt);
   assert.equal(world.p.x, 4);
   assert.ok(world.p.inv > 0);
   assert.equal(world.gems, 1);

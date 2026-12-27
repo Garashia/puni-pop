@@ -165,3 +165,37 @@ route('cosmos', ({ world, p, go, leap, shoot, waitUntil }) => {
   leap(0, -37);
   leap(0, -43);
 });
+
+test('各コースの入口から注目して撃つと的か木箱に当たり、右の池で全回復できる', () => {
+  for (const name of ['breeze','soda','mill','cosmos']) {
+    const file = new URL(`../docs/maps/${name}.gamemap`, import.meta.url);
+    const w = new World(JSON.parse(readFileSync(file, 'utf8')));
+    const step = (n,x=0,z=0) => { for (let i=0;i<n;i++) w.step(1/120,x,z); };
+    step(20);
+    assert.equal(w.pools.length, 2);
+    assert.ok(w.lockOn(), name);
+    const target = w.locked;
+    if (name === 'breeze') assert.equal(target.type, 'switch');
+    w.charge();
+    step(100);
+    w.fire();
+    step(100);
+    assert.ok(target.on || !target.alive, name);
+    assert.equal(w.locked,null);
+    assert.equal(w.fragments.length,1);
+    assert.equal(w.p.mass,.63);
+    step(60,Math.SQRT1_2,-Math.SQRT1_2);
+    step(100);
+    assert.equal(w.p.pool?.id,'pool-start',name);
+    assert.equal(w.p.mass,1);
+  }
+});
+
+route('practice', ({ go, shoot, waitUntil, world }) => {
+  shoot(0,1.25);
+  assert.equal(world.targets.find(o=>o.type==='enemy').alive,false);
+  go(0,-2.9);
+  shoot(2.4,-5.51);
+  waitUntil(()=>world.targets.find(o=>o.type==='switch').on);
+  go(0,-9.1);
+});

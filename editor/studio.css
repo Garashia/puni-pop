@@ -44,6 +44,7 @@ h2{font-size:16px;margin-bottom:7px}
 .tile:hover:not(:disabled){background:var(--aqua);border-color:var(--mint)}
 .tile.active{border-color:var(--mint)}
 .tile svg{width:45px;height:37px;filter:drop-shadow(0 3px 1px #355a8118)}
+.tile[data-part="pool"]{grid-column:1/-1;flex-direction:row;min-height:52px;gap:10px;font-size:12px}
 .layer{width:100%;display:flex;justify-content:flex-start;gap:9px;font-size:12px;margin-top:3px}
 .layer b:first-child{width:10px;height:10px;border-radius:4px;flex:none}
 .layer span{color:var(--muted);font-weight:400;overflow:hidden;text-overflow:ellipsis}

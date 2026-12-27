@@ -22,7 +22,7 @@ MAX_FILE = 2 * 1024 * 1024
 COUNT = 1600
 THEMES = ("meadow", "sunset", "candy", "night")
 KINDS = set("""
-block ice crumble move ramp crate gate hazard wind spinner enemy spring boost
+block ice crumble move ramp crate gate hazard wind spinner enemy spring boost pool
 switch plate portal checkpoint gem goal sign tree flower rock flag mushroom coin windmill fence path
 """.split())
 WRITE_LOCK = threading.Lock()

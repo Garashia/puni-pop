@@ -20,6 +20,8 @@ function setup() {
     version: 1, name: '弾力試験', theme: 'meadow', need: 0, spawn: [0, 0, 0],
     objects: [
       { type: 'block', id: 'floor', x: 0, y: 0, z: 0, w: 200, d: 200 },
+      // Refill between shots to isolate repeated deformation from the ammo limit.
+      { type: 'pool', id: 'supply', x: 0, y: 0, z: 0, w: 200, d: 200, power: 60 },
       { type: 'goal', id: 'goal', x: 90, y: 0, z: 90 }
     ]
   });
@@ -115,15 +117,15 @@ test('方向転換、ため撃ち、空中反動と着地を繰り返しても�
   const { world, body, step, idle } = setup();
   const directions = [[1, 0], [0, -1], [-1, 0], [0, 1]];
   let shots = 0;
-  for (let frame = 0; frame < 2400; frame++) {
-    const phase = frame % 200;
+  for (let frame = 0; frame < 3600; frame++) {
+    const phase = frame % 300;
     if (phase === 0) world.charge();
     if (phase === 70) world.jump();
     if (phase === 110) {
       world.fire();
       if (world.p.airshot) shots++;
     }
-    const shape = step(...directions[Math.floor(frame / 100) % 4]);
+    const shape = step(...directions[Math.floor(frame / 150) % 4]);
     assert.ok(shape.height > .2 && shape.width > .4 && shape.depth > .4);
     for (const [r, y] of [[.49, .057], [.7, .428], [.48, .933], [0, 1.15]]) {
       const a = (frame % 24) * Math.PI / 12;

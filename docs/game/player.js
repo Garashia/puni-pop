@@ -1,7 +1,7 @@
 import * as T from './three.module.min.js';
-import {group,ball,mesh,shadow,rand,ring} from './art.js?v=2';
-import {clamp,top} from './physics.js?v=2';
-import {Jelly} from './jelly.js';
+import {group,ball,mesh,shadow,rand,ring,star} from './art.js?v=3';
+import {clamp,top} from './physics.js?v=3';
+import {Jelly} from './jelly.js?v=3';
 const tau=Math.PI*2;
 const axis=new T.Vector3(0,0,1),velocity=new T.Vector3();
 const flat=color=>new T.MeshBasicMaterial({color});
@@ -18,12 +18,17 @@ function bodyGeometry(){
   geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));return geo;
 }
 function face(body){
-  const eyes=[];
+  const eyes=[],ouch=[];
   for(const k of [-1,1]){
     const eye=group(body,k*.237,.594,.633);
     eye.rotation.y=k*.343;eye.rotation.x=-.29;eyes.push(eye);
     ball(eye,black,0,0,0,.067,.122,.043);
     ball(eye,white,-.011,.049,.039,.024,.027,.018);
+    const shut=group(body,k*.237,.6,.647);
+    shut.rotation.copy(eye.rotation);ouch.push(shut);
+    for(const j of [-1,1]){
+      ball(shut,black,.01*k,j*.049,0,.115,.034,.039).rotation.z=j*k*.52;
+    }
     const cheek=ball(body,pink,k*.37,.46,.596,.094,.049,.022);
     cheek.rotation.y=k*.57;
     ball(body,white,k*.38-.018,.48,.616,.022,.009,.012);
@@ -31,9 +36,11 @@ function face(body){
   const mouth=new T.Shape();
   mouth.moveTo(-.102,.015);mouth.quadraticCurveTo(0,-.014,.102,.015);
   mouth.bezierCurveTo(.1,-.166,-.1,-.166,-.102,.015);
-  mesh(body,new T.ShapeGeometry(mouth),black,0,.534,.705);
-  ball(body,pink,0,.452,.709,.051,.025,.012);
-  return eyes;
+  const smile=[mesh(body,new T.ShapeGeometry(mouth),black,0,.534,.705),
+    ball(body,pink,0,.452,.709,.051,.025,.012)];
+  ouch.push(ball(body,black,0,.458,.706,.096,.116,.035),
+    ball(body,pink,0,.408,.73,.065,.035,.019));
+  return {eyes,smile,ouch};
 }
 export class PlayerArt{
   constructor(scene){
@@ -41,7 +48,7 @@ export class PlayerArt{
     const root=this.root=group(scene),body=this.body=group(root);
     this.skin=mesh(body,bodyGeometry(),new T.MeshStandardMaterial({vertexColors:true,roughness:.21,emissive:'#002f56',emissiveIntensity:.29}));
     const blue=this.blue=new T.MeshStandardMaterial({color:'#12dbff',roughness:.16});
-    this.eyes=face(body);
+    Object.assign(this,face(body));
     this.sprout=group(body,.09,1.05,-.07);
     ball(this.sprout,blue,0,.144,0,.156,.193,.161).rotation.z=-.53;
     ball(this.sprout,white,-.04,.241,.128,.046,.033,.022);
@@ -62,13 +69,25 @@ export class PlayerArt{
     this.attachments=body.children.filter(a=>a!==this.skin).map(a=>({
       part:a,pos:a.position.clone(),scale:a.scale.clone()
     }));
+    this.stars=group(root);
+    const sun=flat('#ffdb1f'),rose=flat('#ff5a73');
+    for(let i=0;i<5;i++){
+      const a=i*tau/5;
+      const spark=mesh(this.stars,star,i%2?rose:sun,.94*Math.cos(a),.18*Math.sin(a+.4),.72*Math.sin(a),.17,.17,.17);
+      mesh(spark,star,white,0,0,-.19,1.22,1.22,1);
+    }
+    this.shield=group(root,0,.61,0);
+    ball(this.shield,new T.MeshBasicMaterial({color:'#91faff',opacity:.13,transparent:true,depthWrite:false}),0,0,0,.945);
+    ring(this.shield,flat('#ceffff'),0,0,0,.94,.019);
+    ball(this.shield,white,-.51,.63,.47,.136,.051,.06).rotation.z=.62;
+    this.waves=[];
     this.shadow=shadow(scene,0,0,.68);
     this.cursor=group(scene);
     for(const k of [-1,1]){
       const a=ball(this.cursor,white,k*.133,0,0,.057,.036,.207);a.rotation.y=k*.91;
     }
     this.charged=ball(root,blue,0,.56,.96,.32);
-    this.shotArt=[];this.effects=[];
+    this.shotArt=[];this.scraps=[];this.effects=[];
     this.facing=0;this.idle=1;
     this.reticle=ring(scene,flat('#fffbd2'),0,0,0,.88,.038);
     this.reticle.material.depthTest=false;this.reticle.renderOrder=4;
@@ -82,7 +101,21 @@ export class PlayerArt{
       this.effects.push({b,vx:Math.sin(t)*v,vz:Math.cos(t)*v,vy:rand()*5*force+.7,life:.3+rand()*.29,size:.034+rand()*.139});
     }
   }
-  reset(softness){this.gel=new Jelly(softness);}
+  // Reuse a small set of expanding rings, including for repeated bounces.
+  wave(o,color,radius=1.45,y=.085,upright=false){
+    let a=this.waves.find(v=>v.life<=0);
+    if(!a){
+      if(this.waves.length>=5)a=this.waves[0];
+      else{
+        const b=ring(this.scene,new T.MeshBasicMaterial({transparent:true,depthWrite:false}),0,0,0,1,.036);
+        b.castShadow=b.receiveShadow=false;
+        a={b};this.waves.push(a);
+      }
+    }
+    a.b.position.set(o.x,o.y+y,o.z);a.b.material.color.set(color);
+    a.life=.34;a.radius=radius;a.upright=upright;
+  }
+  reset(softness){this.gel=new Jelly(softness);this.facing=0;this.idle=1;}
   deform(p,t,walk,hop){
     const gel=this.gel,cos=Math.cos(this.facing),sin=Math.sin(this.facing);
     const out={},rest=this.rest,geo=this.skin.geometry,pos=geo.attributes.position;
@@ -122,15 +155,44 @@ export class PlayerArt{
   }
   update(world,t,dt,yaw,camera){
     const p=world.p,speed=Math.hypot(p.vx,p.vz);
-    const moving=speed>.44||p.charging||!p.surface;
+    const moving=!!world.locked||speed>.44||p.charging||!p.surface;
     this.idle=!world.running?1:moving?0:Math.min(1,this.idle+dt);
-    const angle=this.idle>.78?yaw:Math.atan2(p.fx,p.fz);
+    const angle=!moving&&this.idle>.78?yaw:Math.atan2(p.fx,p.fz);
     const diff=angle-this.facing;this.facing+=Math.atan2(Math.sin(diff),Math.cos(diff))*(1-Math.exp(-dt*13));
     const hop=t*14,walk=clamp(speed/7,0,1)*(p.surface?1:0);
-    const size=Math.cbrt(.20+.80*p.mass);
+    const hurt=world.hurt,age=hurt?.age||0,inv=!hurt&&p.inv>0;
+    const fade=hurt?clamp((.58-age)/.125,0,1):inv?clamp((1.25-p.inv)*5,.23,1):1;
+    const size=Math.cbrt(p.mass)*fade;
+    if(hurt)this.facing=yaw;
+    for(const a of this.eyes)a.visible=!hurt;
+    for(const a of this.smile)a.visible=!hurt;
+    for(const a of this.ouch)a.visible=!!hurt;
     this.root.position.set(p.x,p.y,p.z);this.root.rotation.y=this.facing;
     this.body.scale.setScalar(size);
-    this.body.visible=p.inv<=0||Math.sin(t*28)>-.4;
+    this.body.visible=fade>.001;
+    this.body.rotation.x=hurt?-.255:0;
+    this.body.rotation.z=hurt?.22*Math.sin(age*21):0;
+    this.stars.visible=!!hurt&&age<.57;
+    if(hurt){
+      this.stars.position.y=size*1.45+.15;
+      this.stars.rotation.y=age*7;
+      this.stars.scale.setScalar(fade);
+      for(const a of this.stars.children)a.rotation.set(0,-age*7,age*12+a.position.x);
+    }
+    this.shield.visible=inv;
+    if(inv){
+      this.shield.rotation.set(-.36,yaw-this.facing,0,'YXZ');
+      this.shield.scale.setScalar((1+.055*Math.cos(p.inv*12))*Math.min(1,fade*1.6,p.inv*7));
+    }
+    for(const a of this.waves){
+      if(!a.b.visible&&a.life<=0)continue;
+      a.life=Math.max(0,a.life-dt);
+      a.b.visible=a.life>0;
+      a.b.material.opacity=a.life/.34;
+      a.b.scale.setScalar(a.radius*(1-.88*(a.life/.34)**2));
+      if(a.upright)a.b.quaternion.copy(camera.quaternion);
+      else a.b.rotation.set(Math.PI/2,0,0);
+    }
     this.deform(p,t,walk,hop);
     this.charged.visible=p.charging;
     const front=this.gel.sample(p.fx*.69,.52,p.fz*.69);
@@ -142,7 +204,7 @@ export class PlayerArt{
       const y=top(o,p);if(y<=p.y+.16)floor=Math.max(floor,y);
     }
     const onFloor=Number.isFinite(floor);
-    this.shadow.visible=onFloor;
+    this.shadow.visible=onFloor&&fade>.001;
     if(onFloor){
       this.shadow.position.set(p.x,floor+.046,p.z);
       const spread=size*this.gel.rings[2].rad*clamp(1-(p.y-floor)*.088,.46,1);
@@ -151,16 +213,38 @@ export class PlayerArt{
     this.cursor.visible=!!p.surface&&(moving||world.running);
     this.cursor.position.set(p.x+p.fx*1.24,p.y+.095,p.z+p.fz*1.24);this.cursor.rotation.y=Math.atan2(-p.fx,-p.fz);
     const target=p.charging?world.aim():null;
-    this.reticle.visible=!!target;
+    this.reticle.visible=!world.locked&&!!target;
     if(target){
       this.reticle.position.set(target.o.x,p.y+.62+target.dy,target.o.z);
       this.reticle.quaternion.copy(camera.quaternion);this.reticle.scale.setScalar(1+.067*Math.cos(t*10));
     }
+    const plan=p.charging?world.shotPlan(target):null;
     this.dots.forEach((d,i)=>{
-      d.visible=p.charging;if(!d.visible)return;
-      const r=(i+1)*.095;
-      if(target)d.position.set(p.x+(target.o.x-p.x)*r,p.y+.62+r*target.dy,p.z+(target.o.z-p.z)*r);
-      else d.position.set(p.x+p.fx*r*10,p.y+.62+r*.5-r*r*.44,p.z+p.fz*r*10);
+      d.visible=!!plan;if(!plan)return;
+      const u=(i+1)*plan.duration/(this.dots.length+1);
+      d.position.set(plan.x+plan.vx*u,plan.y+plan.vy*u-3*u*(u-1/120),plan.z+plan.vz*u);
+    });
+    while(this.scraps.length<world.fragments.length){
+      const root=group(this.scene),drop=group(root);
+      const halo=ring(root,flat('#baffff'),0,0,0,.4,.023);
+      halo.rotation.x=Math.PI/2;
+      ball(drop,this.blue,0,0,0,.33,.247,.33);
+      ball(drop,this.blue,.05,.19,0,.105,.137,.105);
+      ball(drop,white,-.12,.124,.25,.073,.044,.038);
+      ball(drop,white,0,.018,.329,.086,.025,.018);
+      ball(drop,white,0,.018,.329,.025,.086,.018);
+      root.traverse(m=>{m.castShadow=m.receiveShadow=false;});
+      this.scraps.push({root,halo,drop});
+    }
+    this.scraps.forEach(({root,halo,drop},i)=>{
+      const f=world.fragments[i];root.visible=!!f;if(!f)return;
+      const pulse=Math.sin(f.age*6),r=1+(f.amount-.2)*1.25;
+      root.position.set(f.x,top(f.b,f)+.04,f.z);
+      root.scale.setScalar(r*Math.min(1,(35-f.age)*1.6));
+      halo.scale.setScalar(1+.13*pulse);
+      drop.position.y=f.y-root.position.y+.20+.075*pulse;
+      drop.rotation.y=yaw;
+      drop.scale.set(1-.055*pulse,1+.12*pulse,1-.055*pulse);
     });
     while(this.shotArt.length<world.shots.length){
       const b=ball(this.scene,this.blue,0,0,0,.3);ball(b,white,-.3,.47,.8,.18);this.shotArt.push(b);

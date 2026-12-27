@@ -61,6 +61,28 @@ class MapTests(unittest.TestCase):
         self.assertEqual(len(studio.inspect_map(m)[1]), 5)
         self.assertEqual(studio.decode(studio.encode(m)), m)
 
+    def test_pool_format(self):
+        m = level()
+        pond = {"type": "pool", "id": "pond", "x": 2, "y": 0, "z": 2}
+        m["objects"].append(pond)
+        self.assertEqual(studio.inspect_map(m), ([], []))
+        pond.update(w=3, d=2.5, power=60, color="#32ddec")
+        for power in (1, 28.5, 60):
+            pond["power"] = power
+            self.assertEqual(studio.inspect_map(m), ([], []))
+            self.assertEqual(studio.decode(studio.encode(m)), m)
+        for key, value in [("power", 0), ("power", 60.01), ("power", True),
+                           ("w", 0), ("d", 501), ("color", "cyan")]:
+            with self.subTest(field=key, value=value):
+                invalid = dict(m, objects=[*m["objects"][:-1], dict(pond, **{key: value})])
+                self.assertTrue(studio.inspect_map(invalid)[0])
+        pattern = studio.generate({"item": pond, "mode": "grid", "rows": 2, "count": 3})
+        self.assertEqual(len(pattern), 6)
+        for part in pattern:
+            for key in ("type", "w", "d", "power", "color"):
+                self.assertEqual(part[key], pond[key])
+        self.assertEqual(studio.inspect_map(dict(m, objects=m["objects"] + pattern)), ([], []))
+
     def test_pattern_generator(self):
         obj = {"type": "block", "w": 3, "h": 2, "d": 4}
         base = {"item": obj, "count": 4, "step": 2, "rise": .75, "angle": 90}

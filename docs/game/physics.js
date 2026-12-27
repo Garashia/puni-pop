@@ -1,5 +1,6 @@
-import {validate,sizes,solids} from './schema.js';
+import {validate,sizes,solids} from './schema.js?v=3';
 export const clamp=(a,l,h)=>Math.max(l,Math.min(a,h));
+export const MIN_SHOT=.40;
 const TAU=Math.PI*2, R=.41, H=1.05;
 const inside=(a,b,r=0)=>Math.abs(a.x-b.x)<b.w*.5+r&&Math.abs(a.z-b.z)<b.d*.5+r;
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -23,24 +24,56 @@ export class World {
     this.map=validate(map);this.emit=emit;this.objects=map.objects.map(loadObject);
     this.index=new Map(this.objects.map(o=>[o.id,o]));
     this.blocks=this.objects.filter(o=>solids.has(o.type));
+    this.pools=this.objects.filter(o=>o.type==='pool');
     this.motion=this.objects.filter(o=>['move','enemy','spinner','crumble'].includes(o.type));
     this.actions=this.objects.filter(o=>!solids.has(o.type)&&!['tree','flower','rock','flag','mushroom','windmill','fence','path'].includes(o.type));
     this.targets=this.objects.filter(o=>['enemy','switch','crate'].includes(o.type));
     this.floor=Math.min(map.spawn[1],...this.blocks.map(o=>o.y+Math.min(0,o.dy)-(o.type==='ramp'?o.h:0)))-8;
     this.time=0;this.running=false;this.won=false;this.gems=0;this.coins=0;this.falls=0;
     this.total=this.objects.filter(o=>o.type==='gem').length;
-    this.save=map.spawn; this.shots=[];this.returnToStart(false);
+    this.save=map.spawn; this.shots=[];this.fragments=[];this.returnToStart(false);
   }
   returnToStart(manual=true){
     const [x,y,z]=this.save;
-    this.p={x,y:y+.04,z,vx:0,vy:0,vz:0,fx:0,fz:-1,mass:1,charge:0,charging:false,cool:0,
+    this.hurt=null;this.wind=null;
+    this.p={x,y:y+.04,z,vx:0,vy:0,vz:0,fx:0,fz:-1,mass:1,pool:null,reserveDelay:0,charge:0,charging:false,cool:0,
       squash:0,sv:0,surface:null,coyote:.09,queue:0,combo:0,chain:0,boost:0,warp:0,
       inv:manual?1.2:0,airshot:false,wall:0,wx:0,wz:0};
-    this.shots.length=0;this.sign=null;
+    this.shots.length=0;this.fragments.length=0;this.sign=null;this.locked=null;this.manual=null;
     if(manual)this.emit('return',this.p);
   }
-  fail(){
-    this.falls++;this.returnToStart();this.emit('fall',this.p);
+  fail(source=null){
+    if(this.hurt)return;
+    const p=this.p,cause=source?.type||'fall';
+    // Push away from the contact, or along the sweeping arm's tangent.
+    let x=-p.vx,z=-p.vz;
+    if(cause==='enemy'){x=p.x-source.x;z=p.z-source.z;}
+    if(cause==='spinner'){x=p.z-source.z;z=source.x-p.x;}
+    if(Math.hypot(x,z)<.01){x=-p.fx;z=-p.fz;}
+    const speed=(cause==='spinner'?5.8:cause==='fall'?1.1:4)/Math.max(.001,Math.hypot(x,z));
+    const reaction=this.hurt={cause,x:p.x,y:p.y,z:p.z,age:0,vx:x*speed,vz:z*speed};
+    this.falls++;this.running=true;
+    this.unlock();this.manual=null;this.sign=null;
+    this.shots.length=0;
+    p.charging=false;p.charge=p.queue=0;p.pool=null;p.surface=null;p.inv=1.2;
+    p.vx=p.vy=p.vz=0;
+    this.emit('hurt',reaction);
+  }
+  recoil(dt){
+    const h=this.hurt,p=this.p,fall=h.cause==='fall',old=h.age;
+    h.age+=dt;
+    // Brief contact pause, then one ballistic arc. No further collisions
+    // or collectibles count during the miss animation.
+    const pause=fall?0:.083;
+    if(h.age<=pause)return;
+    if(old<=pause){
+      p.vx=h.vx;p.vz=h.vz;
+      p.vy=fall?1.2:h.cause==='hazard'?8.3:7.2;
+    }
+    p.vy-=22*dt;
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;
+    if(old<.47&&h.age>=.47)this.emit('pop',p);
+    if(h.age>=.72)this.returnToStart();
   }
   activate(o){
     if(o.on)return;
@@ -50,55 +83,181 @@ export class World {
     }
     this.emit('open',o);
   }
-  jump(){this.p.queue=.155;this.running=true;}
-  charge(){const p=this.p;if(p.cool<=0&&p.mass>=.22){p.charging=true;p.charge=0;this.running=true;}}
-  aim(){
-    const p=this.p, y=p.y+.62;
-    let selected=null, best=9;
+  jump(){if(this.hurt)return;this.p.queue=.155;this.running=true;}
+  charge(){
+    const p=this.p;
+    if(this.hurt||p.cool>0||p.mass<MIN_SHOT||p.charging)return false;
+    p.charging=true;p.charge=0;this.running=true;return true;
+  }
+  unlock(){this.locked=null;}
+  // A surface blocks a sight line if the segment passes through its solid
+  // portion. Clip to the footprint first, then test floor/ramp height.
+  blocked(o,y){
+    const p=this.p,from=p.y+.62,vx=o.x-p.x,vz=o.z-p.z,vy=y-from;
+    for(const b of this.blocks){
+      if(!b.alive||b===o)continue;
+      let lo=0,hi=1;
+      for(const [start,dir,half] of [[p.x-b.x,vx,b.w/2],[p.z-b.z,vz,b.d/2],[from-b.y+b.h/2,vy,b.h/2]]){
+        if(Math.abs(dir)<1e-8){if(Math.abs(start)>half){lo=2;break;}continue;}
+        const a=(-half-start)/dir,c=(half-start)/dir;
+        lo=Math.max(lo,Math.min(a,c));hi=Math.min(hi,Math.max(a,c));
+        if(hi<=lo)break;
+      }
+      if(hi-lo<.00001)continue;
+      if(b.type!=='ramp')return true;
+      const below=t=>from+vy*t<top(b,{x:p.x+vx*t,z:p.z+vz*t})-.001;
+      if(below(lo)||below(hi))return true;
+    }
+    return false;
+  }
+  sight(o,range=22){
+    const p=this.p;
+    if(!o?.alive||o.on)return null;
+    const d=gap(o,p),y=o.y+(o.type==='crate'?-o.h*.5:o.type==='enemy'?.62:1.12),dy=y-p.y-.62;
+    if(d>range||Math.abs(dy)>d*.96+1.5||this.blocked(o,y))return null;
+    return {o,dy,d,y};
+  }
+  choose(fx,fz,assist=false){
+    const p=this.p;let best=Infinity,chosen=null;
     for(const o of this.targets){
       if(!o.alive||o.on)continue;
-      const d=gap(o,p),dy=o.y+(o.type==='crate'?-o.h*.5:o.type==='enemy'?.62:1.12)-y;
-      if(d>18||Math.abs(dy)>d*.68+1)continue;
-      const dot=((o.x-p.x)*p.fx+(o.z-p.z)*p.fz)/Math.max(.01,d);
-      const score=d*.066+(1-dot)*3;
-      if((dot>.77||d<1.1)&&score<best){
-        let blocked=false;
-        for(let i=1;i<d*2;i++){
-          const t=i/(d*2),a={x:p.x+(o.x-p.x)*t,z:p.z+(o.z-p.z)*t},h=y+dy*t;
-          if(this.blocks.some(b=>b!==o&&b.alive&&inside(a,b)&&h<top(b,a)&&h>b.y-b.h)){blocked=true;break;}
-        }
-        if(!blocked){best=score;selected={o,dy,d};}
-      }
+      const d=gap(o,p);
+      if(d>(assist?18:22))continue;
+      const dot=((o.x-p.x)*fx+(o.z-p.z)*fz)/Math.max(.001,d);
+      if(dot<(assist?.77:.21)&&d>1.1)continue;
+      const cost=d*.047+(1-dot)*(assist?3:5)+(o.type==='crate'?.12:0);
+      if(cost>=best)continue;
+      const visible=this.sight(o);
+      if(visible){best=cost;chosen=visible;}
     }
-    return selected;
+    return chosen;
+  }
+  lockOn(o=null,fx=this.p.fx,fz=this.p.fz){
+    if(this.hurt)return false;
+    const info=o?(this.targets.includes(o)&&this.sight(o)):this.choose(fx,fz);
+    if(!info)return false;
+    this.manual=null;this.locked=info.o;this.faceTarget();return true;
+  }
+  cycleLock(){
+    const n=this.targets.length,start=this.targets.indexOf(this.locked);
+    for(let i=1;i<=n;i++){
+      const o=this.targets[(i+start)%n];
+      if(o!==this.locked&&this.lockOn(o))return true;
+    }
+    return false;
+  }
+  faceTarget(){
+    const p=this.p,o=this.locked;
+    if(o){
+      const d=gap(p,o);
+      if(d>.02){p.fx=(o.x-p.x)/d;p.fz=(o.z-p.z)/d;}
+    }else if(this.manual){p.fx=this.manual.x;p.fz=this.manual.z;}
+  }
+  aim(){
+    if(this.manual)return null;
+    if(this.locked)return this.sight(this.locked);
+    return this.choose(this.p.fx,this.p.fz,true);
+  }
+  // The dots and projectile share the exact launch state. Predict the
+  // patrol phase at impact, keeping the projectile ballistic after release.
+  shotPlan(target=this.aim()){
+    const p=this.p,c=p.charge,v=19+12*c;
+    let x=p.fx,z=p.fz,vy=1.35,d=12;
+    if(this.manual){
+      x=this.manual.x;z=this.manual.z;vy=v*this.manual.slope;
+    }else if(target){
+      const {o}=target;let tx=o.x,tz=o.z,dy=target.dy;
+      d=target.d;
+      if(o.type==='enemy'){
+        for(let i=0;i<5;i++){
+          const t=this.time+d/v,f=(1-Math.cos(TAU*t/o.period))*.5;
+          tx=o.origin.x+o.dx*f;tz=o.origin.z+o.dz*f;
+          dy=o.origin.y+o.dy*f-p.y;d=Math.hypot(tx-p.x,tz-p.z);
+        }
+      }
+      if(d>.01){x=(tx-p.x)/d;z=(tz-p.z)/d;}
+      vy=dy*v/Math.max(.35,d)+3*(d/v-1/120);
+    }
+    return {x:p.x,y:p.y+.62,z:p.z,vx:x*v,vz:z*v,vy,r:.22+.2*c,life:1.5,
+      duration:Math.min(1.5,d/v),canBounce:c>=.8,impact:0};
   }
   fire(){
-    const p=this.p;if(!p.charging)return;
-    const c=p.charge, target=this.aim(),v=19+12*c;
-    let x=p.fx,z=p.fz,vy=1.35;
-    if(target){
-      const {o,dy,d}=target;
-      x=(o.x-p.x)/Math.max(.01,d);z=(o.z-p.z)/Math.max(.01,d);
-      vy=dy*v/Math.max(.3,d)+3*d/v;
-    }
-    this.shots.push({x:p.x,y:p.y+.62,z:p.z,vx:x*v,vz:z*v,vy,r:.22+.2*c,life:1.5,
-      canBounce:c>=.8,impact:0});
-    p.mass=Math.max(.2,p.mass-.22-.17*c);p.cool=.24;p.charge=0;p.charging=false;
+    const p=this.p;if(this.hurt||!p.charging)return;
+    const c=p.charge,shot=this.shotPlan(),v=19+12*c,x=shot.vx/v,z=shot.vz/v;
+    shot.amount=Math.min(p.mass-.20,.20+.17*c);
+    shot.lastFloor=p.surface?{b:p.surface,x:p.x-p.surface.x,z:p.z-p.surface.z}:null;
+    this.shots.push(shot);this.manual=null;
+    p.mass=Math.max(.20,p.mass-shot.amount);p.cool=.24;p.charge=0;p.charging=false;
+    p.reserveDelay=1.25;
     const air=!p.surface && !p.airshot;
     const recoil=air?4+6*c:1.5+3*c;
     p.vx-=x*recoil;p.vz-=z*recoil;
     if(air){p.vy=Math.max(4.3+3.3*c,p.vy+2.2);p.airshot=true;p.boost=.22;}
-    p.sv=-5; this.emit('shoot',p);
+    p.sv=-5;this.emit('shoot',p);
+    if(p.mass<MIN_SHOT)this.emit('low',p);
+  }
+  // Remember the last reachable ground under a shot. A miss over a void
+  // leaves a recoverable piece at the edge, not an unreachable floating item.
+  traceFloor(a){
+    let floor=null,highest=-Infinity;
+    for(const b of this.blocks){
+      if(!b.alive||b.type==='gate'||b.type==='crate'||!inside(a,b))continue;
+      const y=top(b,a);
+      if(y<=a.y+.14&&y>highest){floor=b;highest=y;}
+    }
+    if(!floor)return;
+    if(this.actions.some(o=>o.type==='hazard'&&inside(a,o,.24)&&Math.abs(o.y-highest)<.8))return;
+    a.lastFloor={b:floor,x:a.x-floor.x,z:a.z-floor.z};
+  }
+  drop(a){
+    if(!a.lastFloor?.b.alive||!a.amount)return;
+    const {b,x,z}=a.lastFloor;
+    const localX=clamp(x,-.42*b.w,.42*b.w),localZ=clamp(z,-.42*b.d,.42*b.d);
+    const f={b,localX,localZ,x:b.x+localX,z:b.z+localZ,age:0,amount:a.amount,vy:1.7};
+    f.y=top(b,f)+.15;
+    if(this.fragments.length>=16)this.fragments.shift();
+    this.fragments.push(f);
+  }
+  recover(dt){
+    const p=this.p;
+    let pool=null;
+    if(p.surface)for(const o of this.pools){
+      if(Math.abs(p.y-o.y)<.19&&((p.x-o.x)*2/o.w)**2+((p.z-o.z)*2/o.d)**2<=1){
+        pool=o;break;
+      }
+    }
+    if(pool&&pool!==p.pool)this.emit('soak',p);
+    p.pool=pool;
+    if(pool&&p.mass<1){
+      p.mass=Math.min(1,p.mass+(pool.power??60)*dt/100);
+      if(p.mass>=1)this.emit('full',p);
+    }else if(!pool&&p.mass<MIN_SHOT&&!p.charging){
+      p.reserveDelay=Math.max(0,p.reserveDelay-dt);
+      if(p.reserveDelay<=0)p.mass=Math.min(MIN_SHOT,p.mass+dt*.15);
+    }
+    for(let i=this.fragments.length-1;i>=0;i--){
+      const f=this.fragments[i];
+      f.age+=dt;
+      if(f.age>35||!f.b.alive){this.fragments.splice(i,1);continue;}
+      f.x=f.b.x+f.localX;f.z=f.b.z+f.localZ;
+      f.vy-=15*dt;f.y=Math.max(top(f.b,f)+.17,f.y+f.vy*dt);
+      if(f.age<.25||p.mass>.9999||gap(p,f)>.93||Math.abs(p.y+.38-f.y)>.85)continue;
+      const gain=Math.min(1-p.mass,f.amount);
+      p.mass=Math.min(1,p.mass+gain);p.sv+=2.8;
+      this.fragments.splice(i,1);this.emit('absorb',{...f,gain});
+    }
   }
   projectiles(dt){
     for(const a of this.shots){
       a.impact=Math.max(0,a.impact-dt);
       a.x+=a.vx*dt;a.y+=a.vy*dt;a.z+=a.vz*dt;a.vy-=6*dt;a.life-=dt;
+      this.traceFloor(a);
       for(const o of this.actions){
         if(!o.alive||o.on)continue;
-        if(o.type==='coin' && gap(a,o)<a.r+.42&&Math.abs(a.y-o.y-.72)<.64){this.coin(o);continue;}
+        if(o.type==='coin' && gap(a,o)<a.r+.42&&Math.abs(a.y-o.y-.72)<.64){this.coin(o,false);continue;}
         if(o.type!=='switch'&&o.type!=='enemy')continue;
         if(gap(a,o)<a.r+.64&&Math.abs(a.y-o.y-(o.type==='switch'?1.12:.62))<a.r+.66){
+          this.emit('hit',o);
           if(o.type==='switch')this.activate(o);
           else {o.alive=false;this.emit('burst',o);}
           a.life=0;break;
@@ -133,14 +292,18 @@ export class World {
           break;
         }
         if(a.y-a.r>=top(b,a))continue;
-        if(b.type==='crate'){b.alive=false;this.emit('burst',b);}
+        if(b.type==='crate'){b.alive=false;this.emit('hit',b);this.emit('burst',b);}
         a.life=0;break;
       }
-      if(a.life<=0)this.emit('splash',a);
+      if(a.life<=0){this.drop(a);this.emit('splash',a);}
     }
     this.shots=this.shots.filter(a=>a.life>0);
   }
-  coin(o){o.alive=false;this.coins++;this.p.mass=Math.min(1,this.p.mass+.35);this.emit('coin',o);}
+  coin(o,touch=true){
+    o.alive=false;this.coins++;
+    if(touch)this.p.mass=Math.min(1,this.p.mass+.35);
+    this.emit('coin',o);
+  }
   animate(dt){
     const p=this.p;
     for(const o of this.motion){
@@ -162,8 +325,10 @@ export class World {
   move(dt,x,z){
     const p=this.p,g=p.surface?.alive?p.surface:null;
     for(const k of ['queue','coyote','chain','boost','warp','cool','inv','wall'])p[k]=Math.max(0,p[k]-dt);
-    if(p.charging)p.charge=Math.min(1,p.charge+dt*1.25);
-    else if(!p.cool)p.mass=Math.min(1,p.mass+dt*.35);
+    if(p.charging&&p.charge<1){
+      p.charge=Math.min(1,p.charge+dt*1.25);
+      if(p.charge===1)this.emit('charged',p);
+    }
     if(g)p.coyote=.105;
     if(p.queue>0 && (p.coyote>0||p.wall>0)){
       const wall=p.coyote<=0;
@@ -175,6 +340,7 @@ export class World {
     }
     const input=Math.hypot(x,z);
     if(input>.04){this.running=true;p.fx=x/input;p.fz=z/input;}
+    this.faceTarget();
     const speed=(p.charging?4.7:7.7)/Math.max(1,input);
     const accel=g?.type==='ice'?6:g?48:21;
     if(p.boost<=0){
@@ -209,24 +375,25 @@ export class World {
         p.sv=-Math.min(9,-p.vy*.57);p.chain=.26;this.emit('land',p);
       }
       p.y=high;p.vy=0;p.airshot=false;
-      if(found.type==='crumble'&&!found.crack){this.running=true;found.crack=.72;}
+      if(found.type==='crumble'&&!found.crack){this.running=true;found.crack=.72;this.emit('crack',found);}
     }
     p.surface=found;
     p.sv+=(-185*p.squash-11*p.sv)*dt;p.squash=clamp(p.squash+p.sv*dt,-.42,.4);
   }
   interactions(){
-    const p=this.p;this.sign=null;
+    const p=this.p;this.sign=null;const oldWind=this.wind;this.wind=null;
     if(p.y<this.floor || p.y<this.save[1]-32 && !this.blocks.some(o=>o.alive&&inside(p,o,1)&&o.y<=p.y))return this.fail();
     for(const o of this.actions){
       if(!o.alive)continue;
       const dist=gap(p,o),h=p.y-o.y;
       if(o.type==='wind'&&inside(p,o)&&h>=-.12&&h<o.h){
+        this.wind=o;if(!oldWind)this.emit('wind',p);
         p.vy=Math.min(o.power||18,Math.max(0,p.vy)+.58);p.surface=null;
       }
-      if(o.type==='hazard'&&inside(p,o,.22)&&h<o.h&&h>-H&&!p.inv)return this.fail();
+      if(o.type==='hazard'&&inside(p,o,.22)&&h<o.h&&h>-H&&!p.inv)return this.fail(o);
       if(o.type==='spinner'&&h<.85&&h>-.68&&!p.inv){
         const a=Math.cos(o.angle),b=Math.sin(o.angle),x=p.x-o.x,z=p.z-o.z;
-        if(Math.abs(a*x-b*z)<o.w*.5+.36&&Math.abs(a*z+b*x)<.55)return this.fail();
+        if(Math.abs(a*x-b*z)<o.w*.5+.36&&Math.abs(a*z+b*x)<.55)return this.fail(o);
       }
       if(dist>2.7||h< -1.2||h>2.6)continue;
       if(o.type==='coin'&&dist<.86&&h<1.35&&h>-.7)this.coin(o);
@@ -234,8 +401,8 @@ export class World {
         o.alive=false;this.gems++;this.emit('gem',o);
       }
       if(o.type==='enemy'&&dist<.91&&h<1.14){
-        if(h>.52&&p.vy<0){o.alive=false;p.vy=9;this.emit('burst',o);}
-        else if(!p.inv&&h<.85)return this.fail();
+        if(h>.52&&p.vy<0){o.alive=false;p.vy=9;this.emit('stomp',o);this.emit('burst',o);}
+        else if(!p.inv&&h<.85)return this.fail(o);
       }
       if(o.type==='sign')this.sign=o.text;
       if(o.type==='goal'){
@@ -248,7 +415,7 @@ export class World {
       }
       if(o.type==='portal'&&dist<.99&&!p.warp){
         const a=this.index.get(o.target);
-        if(a){p.x=a.x;p.y=a.y+.2;p.z=a.z;p.vx=p.vz=0;p.vy=3;p.warp=1.25;p.surface=null;this.emit('warp',a);return;}
+        if(a){p.x=a.x;p.y=a.y+.2;p.z=a.z;p.vx=p.vz=0;p.vy=3;p.warp=1.25;p.surface=null;this.unlock();this.emit('warp',a);return;}
       }
       if(h<-.18||h>.38||dist>1.04)continue;
       if(o.type==='plate')this.activate(o);
@@ -264,6 +431,12 @@ export class World {
   step(dt,x=0,z=0){
     if(this.won)return;
     if(this.running)this.time+=dt;
-    this.animate(dt);this.move(dt,x,z);this.projectiles(dt);this.interactions();
+    this.animate(dt);
+    if(this.hurt){this.recoil(dt);return;}
+    this.move(dt,x,z);this.projectiles(dt);this.interactions();
+    if(this.hurt)return;
+    this.recover(dt);
+    if(this.locked&&!this.sight(this.locked))this.unlock();
+    this.faceTarget();
   }
 }

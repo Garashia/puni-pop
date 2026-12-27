@@ -1,8 +1,9 @@
 import * as T from './three.module.min.js';
-import {World,clamp,top} from './physics.js?v=2';
-import {build,dispose} from './art.js?v=2';
-import {PlayerArt} from './player.js?v=2';
-import {Sound} from './audio.js';
+import {World,clamp,top,MIN_SHOT} from './physics.js?v=3';
+import {build,dispose} from './art.js?v=3';
+import {PlayerArt} from './player.js?v=3';
+import {feedback,resetCues,shakeCamera,drawCues} from './feedback.js?v=3';
+import {Sound} from './audio.js?v=3';
 
 const $=id=>document.getElementById(id);
 const courses=[
@@ -19,23 +20,31 @@ let yaw=0,incline=.475,dist=7.54,trackY=0,wait=false,firePointer=null;
 let camera=new T.PerspectiveCamera(55,1,.055,200);
 const keys=new Set(),stick={x:0,z:0,id:null},drag={id:null};
 const dt=1/120;
+const finger={x:0,y:0},labelsByType={enemy:'敵',switch:'赤い的',crate:'木箱'};
+let lockView=0;
 const alias=i=>String(i+1).padStart(2,'0');
 const fmt=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')+'.'+String(Math.floor(n*100)%100).padStart(2,'0');
 function toast(msg,secs=2){notice=msg;until=t+secs;}
 function change(id,str){const s=String(str);if($(id).textContent!==s)$(id).textContent=s;}
 function event(name,o){
   audio.play(name,o.combo);
+  feedback(name,o,world,actor,audio,t);
   switch(name){
+    case 'hurt':release();until=0;break;
+    case 'low':toast('体が小さいよ！ ＋の池か青いかけらで回復',1.6);break;
     case 'jump':if(o.combo>1)toast(o.combo===2?'２段ジャンプ！':'３段ジャンプ！',.8);actor.burst(o,'#efffff',6,.72);break;
     case 'land':actor.burst(o,'#cafff3',5,.56);break;
     case 'gem':
       toast(world.gems===world.map.need?'ゴールが開いた！ 金のリングへ':world.gems===world.total?'金のしずく コンプリート！':'金のしずくをゲット！');
       actor.burst(o,'#ffec46',23,1.38);break;
+    case 'soak':actor.burst(o,'#7bffec',9,.86);if(o.mass<1)toast('溜めスライム池で回復中！',1.25);break;
+    case 'full':actor.burst(o,'#94ffbb',19,1.13);toast('ぷるぷる満タン！',1.2);break;
+    case 'absorb':actor.burst(o,'#63f6ff',14);toast('かけらを回収！ ＋'+Math.round(o.gain*100)+'%',1.2);break;
     case 'coin':actor.burst(o,'#ffcf2e',7);break;
     case 'bounce':audio.play('land');actor.burst(o,'#abfbff',7,.7);break;
     case 'splash':case 'shoot':actor.burst(o,'#30dbff',9);break;
     case 'burst':actor.burst(o,'#ff9666',15);break;
-    case 'return':actor.reset(softness[feel]);yaw=0;incline=.475;trackY=o.y;toast('復帰地点に戻ったよ',1.25);break;
+    case 'return':lockView=0;actor.reset(softness[feel]);yaw=0;incline=.475;trackY=o.y;toast('復帰地点に戻ったよ',1.25);break;
     case 'warp':trackY=o.y;actor.burst(o,'#c490ff',19);toast('雲のうらがえし！');break;
     case 'save':actor.burst(o,'#66ff9b',13);toast('チェックポイント！');break;
     case 'open':toast('スイッチ ON！ 扉が開いたよ');break;
@@ -56,7 +65,7 @@ function setSound(on){
 function release(){
   actor?.gel.release();drag.tug=false;keys.clear();stick.x=stick.z=0;stick.id=drag.id=firePointer=null;
   $('knob').style.transform='';$('jump').classList.remove('active');$('fire').classList.remove('active');
-  if(world){world.p.charging=false;world.p.charge=0;}
+  if(world){world.p.charging=false;world.p.charge=0;world.manual=null;}
 }
 function option(name,cb,style='',note=''){
   const b=document.createElement('button');b.className=style;b.textContent=name;
@@ -88,6 +97,7 @@ function menu(kind='pause'){
   }else if(kind==='courses'){
     change('heading','コースを選ぶ');change('caption','ベストタイムと集めた金のしずく');
     courses.forEach(([id,name],i)=>option(alias(i)+'　'+name,()=>load(i),'course'+(i===course?' primary':''),get('time-'+id)?fmt(+get('time-'+id))+' ・ '+get('best-'+id)+'個':'—'));
+    option('EX　ぷにっと道場',()=>load(-2),'course'+(course===-2?' primary':''),'練習');
     option('自作マップを開く（.gamemap）',()=>$('import').click());
   }else if(kind==='help'){
     change('heading','あそびかた');change('caption','');option('ゲームに戻る',resume,'primary');
@@ -109,7 +119,7 @@ function start(map,i){
   if(scene)dispose(scene);
   scene=s;world=next;course=i;art=graphics;actor=character;actor.reset(softness[feel]);
   renderer.shadowMap.needsUpdate=true;
-  release();playingView=0;yaw=0;incline=.475;trackY=world.p.y;dist=7.54;until=0;notice='';
+  release();resetCues();playingView=lockView=0;yaw=0;incline=.475;trackY=world.p.y;dist=7.54;until=0;notice='';
   $('hud').classList.remove('playing');change('number',i<0?'EX':alias(i));change('name',map.name);
   change('needed',map.need);audio.theme(map.theme);
   busy=false;wait=false;resume();render(1/60);$('loading').hidden=true;
@@ -121,7 +131,8 @@ async function load(i){
   if(busy)return;
   busy=true;$('loading').hidden=false;
   try{
-    const res=await fetch('./maps/'+courses[i][0]+'.gamemap');
+    const id=i===-2?'practice':courses[i][0];
+    const res=await fetch('./maps/'+id+'.gamemap?v=3');
     if(!res.ok)throw Error('マップを取得できません。');
     start(await res.json(),i);
   }catch(e){failLoad(e);}
@@ -135,17 +146,53 @@ $('import').onchange=async e=>{
   e.target.value='';
 };
 function recenter(){
-  if(!world)return;
-  yaw=0;incline=.475;world.p.fx=0;world.p.fz=-1;
+  if(!canPlay())return;
+  world.unlock();world.manual=null;yaw=0;incline=.475;world.p.fx=0;world.p.fz=-1;
 }
-function canPlay(){return !!world&&!busy&&!page&&!wait&&!world.won;}
+function canPlay(){return !!world&&!busy&&!page&&!wait&&!world.won&&!world.hurt;}
 function jump(){if(canPlay()){world.jump();$('jump').classList.add('active');}}
 function fireDown(){
   if(!canPlay())return;
   if(world.p.charging)return;
-  world.charge();if(world.p.charging){$('fire').classList.add('active');audio.play('charge');}
+  if(world.p.mass<MIN_SHOT){event('empty',world.p);toast('体が小さいよ！ ＋の池か青いかけらで回復',1.6);return;}
+  if(world.charge()){$('fire').classList.add('active');audio.play('charge');}
 }
 function fireUp(){if(canPlay())world.fire();$('fire').classList.remove('active');}
+function lock(o=null,cycle=false){
+  if(!canPlay())return;
+  if(!cycle&&world.locked&&(!o||world.locked===o)){
+    world.unlock();audio.play('click');return;
+  }
+  const ok=cycle?world.cycleLock():world.lockOn(o,-Math.sin(yaw),-Math.cos(yaw));
+  if(!ok){
+    event('deny',world.p);toast(cycle?'ほかに狙える相手がいないよ':'的・敵・木箱の方を向いて近づこう',1.4);return;
+  }
+  audio.play('lock');incline=.475;
+}
+function projectedTarget(o){
+  const a=world.sight(o);if(!a)return null;
+  const v=new T.Vector3(o.x,a.y,o.z);
+  const radius=innerHeight*camera.projectionMatrix.elements[5]*.45/v.distanceTo(camera.position);
+  v.project(camera);
+  if(Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1)return null;
+  return {x:(1+v.x)*innerWidth/2,y:(1-v.y)*innerHeight/2,radius};
+}
+function focusHUD(){
+  const o=world.locked,mark=$('focusMark'),pt=o&&projectedTarget(o);
+  mark.hidden=!pt;
+  if(pt){
+    mark.style.left=pt.x+'px';mark.style.top=pt.y+'px';
+    mark.style.width=clamp(pt.radius*2,40,Math.min(105,innerHeight*.19))+'px';
+  }
+  if($('cycle').hidden===!!o){
+    change('lockLabel',o?'解除':'注目');
+    $('cycle').hidden=!o;$('lock').setAttribute('aria-pressed',String(!!o));
+  }
+  const label=o?labelsByType[o.type]+'に注目中':'注目する相手を選ぶ';
+  if($('lock').title!==label)$('lock').title=label;
+}
+$('lock').onclick=()=>lock();
+$('cycle').onclick=()=>lock(null,true);
 $('pause').onclick=()=>menu();$('stage').onclick=()=>menu('courses');
 $('mute').onclick=()=>{setSound(!audio.enabled);audio.unlock();audio.play('click');};
 $('center').onclick=recenter;
@@ -161,6 +208,8 @@ window.addEventListener('keydown',e=>{
   if(e.repeat)return;keys.add(e.code);
   if(e.code==='Space')jump();
   if(e.code==='KeyJ')fireDown();
+  if(e.code==='KeyL')lock();
+  if(e.code==='KeyK')lock(null,true);
   if(e.code==='KeyC')recenter();
   if(e.code==='KeyR')world.returnToStart();
 });
@@ -176,11 +225,19 @@ function catchPointer(el,e){el.setPointerCapture(e.pointerId);e.preventDefault()
 $('jump').onpointerdown=e=>{catchPointer($('jump'),e);jump();};
 $('jump').onlostpointercapture=()=>$('jump').classList.remove('active');
 $('fire').onpointerdown=e=>{
-  if(firePointer!==null)return;
-  catchPointer($('fire'),e);firePointer=e.pointerId;fireDown();
+  if(firePointer!==null||!canPlay())return;
+  catchPointer($('fire'),e);firePointer=e.pointerId;finger.x=e.clientX;finger.y=e.clientY;fireDown();
+};
+$('fire').onpointermove=e=>{
+  if(e.pointerId!==firePointer||!canPlay()||world.locked||!world.p.charging)return;
+  const dx=e.clientX-finger.x,dy=e.clientY-finger.y;
+  if(Math.hypot(dx,dy)<11){world.manual=null;return;}
+  const a=yaw-clamp(dx*.006,-1.25,1.25);
+  world.manual={x:-Math.sin(a),z:-Math.cos(a),slope:clamp(.05-dy*.006,-.72,.94)};
+  world.faceTarget();
 };
 $('fire').onpointerup=e=>{if(e.pointerId===firePointer){fireUp();firePointer=null;}};
-$('fire').onpointercancel=()=>{firePointer=null;if(world){world.p.charging=false;world.p.charge=0;}$('fire').classList.remove('active');};
+$('fire').onpointercancel=()=>{firePointer=null;if(world){world.p.charging=false;world.p.charge=0;world.manual=null;}$('fire').classList.remove('active');};
 function updateStick(e){
   if(stick.id!==e.pointerId)return;
   const rect=$('base').getBoundingClientRect(),r=rect.width*.34;
@@ -190,7 +247,7 @@ function updateStick(e){
   $('knob').style.transform='translate('+stick.x*r+'px,'+stick.z*r+'px)';
 }
 $('joystick').onpointerdown=e=>{
-  if(stick.id!==null)return;
+  if(stick.id!==null||!canPlay())return;
   stick.id=e.pointerId;catchPointer($('joystick'),e);updateStick(e);
 };
 $('joystick').onpointermove=updateStick;
@@ -198,13 +255,14 @@ $('joystick').onlostpointercapture=e=>{
   if(stick.id===e.pointerId){stick.x=stick.z=0;stick.id=null;$('knob').style.transform='';}
 };
 $('scene').onpointerdown=e=>{
-  if(drag.id!==null)return;catchPointer($('scene'),e);drag.id=e.pointerId;drag.x=e.clientX;drag.y=e.clientY;
+  if(drag.id!==null||!canPlay())return;catchPointer($('scene'),e);drag.id=e.pointerId;drag.x=e.clientX;drag.y=e.clientY;
+  drag.moved=false;
   const p=world?.p;
   if(!canPlay()||Math.hypot(p.vx,p.vz)>.55||p.charging)return;
   // Project the actual character center. Only touches on the idle gel
   // grab it, leaving the rest of the canvas available to orbit the camera.
   const pt=new T.Vector3(p.x,p.y+.54,p.z);
-  const radius=innerHeight*camera.projectionMatrix.elements[5]*.39/pt.distanceTo(camera.position);
+  const radius=innerHeight*camera.projectionMatrix.elements[5]*.39*Math.cbrt(p.mass)/pt.distanceTo(camera.position);
   pt.project(camera);
   const x=(e.clientX-(pt.x+1)*innerWidth*.5)/radius;
   const y=(e.clientY-(1-pt.y)*innerHeight*.5)/radius;
@@ -221,9 +279,21 @@ $('scene').onpointermove=e=>{
     actor.gel.tug(x*Math.cos(yaw),-x*Math.sin(yaw),(drag.y-e.clientY)/drag.radius);
     return;
   }
+  if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<7)return;
+  drag.moved=true;world.unlock();
   yaw-=(e.clientX-drag.x)*.006;incline=clamp(incline+(e.clientY-drag.y)*.004,.08,1.19);
   drag.x=e.clientX;drag.y=e.clientY;
   if(!stick.x&&!stick.z){world.p.fx=-Math.sin(yaw);world.p.fz=-Math.cos(yaw);}
+};
+$('scene').onpointerup=e=>{
+  if(e.pointerId!==drag.id||!canPlay()||drag.tug||drag.moved)return;
+  let best=Infinity,target=null;
+  for(const o of world.targets){
+    const pt=projectedTarget(o);if(!pt)continue;
+    const d=Math.hypot(e.clientX-pt.x,e.clientY-pt.y);
+    if(d<Math.max(24,pt.radius)&&d<best){target=o;best=d;}
+  }
+  if(target)lock(target);
 };
 $('scene').onlostpointercapture=()=>{
   if(drag.tug){actor.gel.release();audio.play('splash');}
@@ -236,13 +306,21 @@ function viewport(){
 }
 const eye=new T.Vector3(),focus=new T.Vector3(),tmp=new T.Vector3();
 function cameraFrame(p,delta){
+  if(world.hurt){
+    // Hold the impact site in view instead of chasing the knockback arc.
+    const a=world.hurt;
+    p={x:a.x+(p.x-a.x)*.35,z:a.z+(p.z-a.z)*.35,y:a.y,surface:null};
+  }
   const c=Math.cos(yaw),s=Math.sin(yaw),portrait=camera.aspect<.86;
   const depth=portrait?8.18:7.54;
   trackY+=(p.y-trackY)*(1-Math.exp(-delta*(p.surface?15:6)));
   trackY=clamp(trackY,p.y-1.4,p.y+1.4);
   // Ease from the wide opening view into a better angle for judging gaps.
   playingView+=((world.running?1:0)-playingView)*(1-Math.exp(-delta*3.7));
-  const pitch=Math.min(1.33,incline+(portrait?.078:0)+playingView*.13);
+  const aim=world.locked&&world.sight(world.locked);
+  const tilt=aim?clamp(Math.atan2(aim.dy,aim.d+2)*.83,-.25,.55):0;
+  lockView+=((aim?playingView*.13+.055+tilt:0)-lockView)*(1-Math.exp(-delta*9));
+  const pitch=clamp(incline+(portrait?.078:0)+playingView*.13-lockView,.045,1.33);
   const height=trackY+.76;
   // Shorten the camera boom before it passes through a solid.
   let limit=depth;
@@ -256,18 +334,26 @@ function cameraFrame(p,delta){
   const r=dist*Math.cos(pitch),lead=dist*.23;
   eye.set(p.x+s*r,height+dist*Math.sin(pitch),p.z+c*r);
   focus.set(p.x-s*lead,height+dist*((portrait?.085:.153)-playingView*(portrait?.065:.112)),p.z-c*lead);
-  camera.position.copy(eye);camera.lookAt(focus);art.skyMesh.position.copy(eye);
+  camera.position.copy(eye);camera.lookAt(focus);shakeCamera(camera,t);art.skyMesh.position.copy(eye);
 }
 function render(delta){
   const p=world.p;
   cameraFrame(p,delta);actor.update(world,t,delta,yaw,camera);art.update(t);
   renderer.render(scene,camera);
+  focusHUD();drawCues(camera,world,t);
+  const low=p.mass<MIN_SHOT;
+  const pct=(low?Math.floor(p.mass*100):Math.round(p.mass*100))+'%';
+  change('bodyPct',pct);
+  $('bodyMeter').querySelector('i').style.width=pct;
+  $('bodyMeter').classList.toggle('soaking',!!p.pool);
+  $('bodyMeter').classList.toggle('low',low);
+  $('fire').classList.toggle('empty',low);
   change('count',world.gems);change('money',world.coins);
   const meter=$('mass').firstElementChild;
   meter.style.width=(100*(p.charging?p.charge:p.mass))+'%';meter.style.background=p.charging?'#ffe943':'#52faff';
-  $('hud').classList.toggle('playing',world.running);
-  const lesson=course===0&&world.running&&world.time<2.1?'島の端でジャンプ！ しずく３つで金のリングへ':'';
-  const hint=until>t?notice:world.sign||lesson;
+  $('hud').classList.toggle('playing',world.running||!!world.locked);
+  const lesson=course===0&&!p.charging&&!world.locked&&world.running&&world.time<2.1?'島の端でジャンプ！ しずく３つで金のリングへ':'';
+  const hint=world.hurt?'':until>t?notice:low&&!p.pool?'＋の池か青いかけらで回復':world.sign||lesson;
   $('hint').hidden=!hint;if(hint)change('hint',hint);
 }
 function frame(now){
@@ -276,12 +362,18 @@ function frame(now){
     t+=delta;carry+=delta;
     const held=(...k)=>Number(k.some(a=>keys.has(a)));
     while(carry>=dt){
-      const turn=held('KeyQ')-held('KeyE');yaw+=turn*dt*2.6;
+      const turn=held('KeyQ')-held('KeyE');
+      if(turn){world.unlock();yaw+=turn*dt*2.6;}
+      if(world.locked){
+        const p=world.p,o=world.locked;
+        const diff=Math.atan2(p.x-o.x,p.z-o.z)-yaw;
+        yaw+=Math.atan2(Math.sin(diff),Math.cos(diff))*(1-Math.exp(-dt*11));
+      }
       const x=stick.x+held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),z=stick.z+held('KeyS','ArrowDown')-held('KeyW','ArrowUp');
       const c=Math.cos(yaw),s=Math.sin(yaw);
       if(turn&&!x&&!z){world.p.fx=-s;world.p.fz=-c;}
       world.step(dt,x*c+z*s,z*c-x*s);actor.gel.step(dt,world.p);carry-=dt;
-      if((keys.has('KeyJ')||firePointer!==null)&&!world.p.charging&&world.p.cool<=0&&world.p.mass>=.22)fireDown();
+      if((keys.has('KeyJ')||firePointer!==null)&&!world.p.charging&&world.p.cool<=0&&world.p.mass>=MIN_SHOT)fireDown();
     }
     render(delta);
   }
@@ -302,7 +394,8 @@ try{
   if(params.has('preview')){
     const raw=get('preview');if(!raw)throw Error('エディタからテストプレイを選んでください。');
     start(JSON.parse(raw),-1);
-  }else await load(clamp((parseInt(params.get('course'),10)||1)-1,0,3));
+  }else if(params.has('practice'))await load(-2);
+  else await load(clamp((parseInt(params.get('course'),10)||1)-1,0,3));
 }catch(e){
   if(!renderer){$('loading').textContent='このブラウザではゲームを描画できません。';$('loading').style.font='bold 18px sans-serif';}
   else failLoad(e);

@@ -76,7 +76,7 @@ test('床と天井は鉛直方向を反転させる', () => {
 test('最大ため撃ちでも木箱は壊れ、弾は跳ね返らない', () => {
   const { world, hit, events } = launch(1, [{ ...wall, type: 'crate' }]);
   hit();
-  assert.deepEqual(events, ['shoot', 'burst', 'splash']);
+  assert.deepEqual(events, ['shoot', 'hit', 'burst', 'splash']);
   assert.equal(world.index.get('wall').alive, false);
   assert.equal(world.shots.length, 0);
 });
@@ -85,6 +85,6 @@ test('反射弾でも背後のスイッチを作動させられる', () => {
   const target = { type: 'switch', id: 'target', x: 0, y: 0, z: 3, channel: 'red' };
   const { world, advance, events } = launch(1, [wall, target]);
   advance(90);
-  assert.deepEqual(events, ['shoot', 'bounce', 'open', 'splash']);
+  assert.deepEqual(events, ['shoot', 'bounce', 'hit', 'open', 'splash']);
   assert.ok(world.index.get('target').on);
 });
